@@ -1388,12 +1388,17 @@ void main() {
       });
       expect(res1, {'n1': 'd1'});
       expect(baseJsFetches, 1);
-      await Future<void>.delayed(const Duration(milliseconds: 30));
+      // Wait for unawaited disk persistence of preprocessed player payload under heavy parallel I/O.
+      for (var i = 0; i < 40; i++) {
+        if (await dir.list().any((e) => e is File)) break;
+        await Future<void>.delayed(const Duration(milliseconds: 25));
+      }
 
       // Fresh cold solver instance reuses disk-persisted preprocessed player without downloading base.js.
       var warmModReady = false;
       var sawPreprocPayload = false;
       final order = <String>[];
+      final bg1Started = Completer<void>();
       final bgGate = Completer<void>();
 
       final solver2 = YoutubeEjsSolver(
@@ -1413,6 +1418,7 @@ void main() {
           }
           if (script.contains('"n_bg1"')) {
             order.add('bg1_start');
+            if (!bg1Started.isCompleted) bg1Started.complete();
             await bgGate.future;
             order.add('bg1_end');
             return jsonEncode({
@@ -1461,7 +1467,7 @@ void main() {
         {JSChallengeType.n: ['n_bg1']},
         priority: SolverPriority.background,
       );
-      await Future<void>.delayed(const Duration(milliseconds: 10));
+      await bg1Started.future.timeout(const Duration(seconds: 5));
       final bg2 = solver2.solveBulk(
         playerUrl,
         {JSChallengeType.n: ['n_bg2']},

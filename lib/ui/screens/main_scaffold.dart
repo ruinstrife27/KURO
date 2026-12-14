@@ -6,6 +6,7 @@ import 'package:provider/provider.dart';
 import '../../providers/connectivity_provider.dart';
 import '../../providers/library_provider.dart';
 import '../../providers/player_provider.dart';
+import '../../services/apk_updater.dart';
 import '../../services/download_notification_service.dart';
 import '../../services/download_queue.dart';
 import '../../services/offline_playlist_sync.dart';
@@ -190,6 +191,7 @@ class _MainScaffoldState extends State<MainScaffold>
   /// The release the listener went to fetch (or sideloaded directly) is now
   /// the build that runs: show its own words about what changed, this once.
   Future<void> _showWhatsNew() async {
+    unawaited(ApkUpdater.shared.cleanStaleApks(currentVersion: kuroVersion));
     final offline = context.read<ConnectivityProvider?>()?.isOffline ?? false;
     final notes = await WhatsNew().takeFull(
       current: kuroVersion,

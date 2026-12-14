@@ -65,6 +65,9 @@ class MainActivity : AudioServiceActivity() {
     // A link waits here until the app has taken it.
     private var pendingLink: String? = null
 
+    // An APK downloaded inside KURO waiting for "Allow from this source" to be switched on.
+    private var pendingInstallApkPath: String? = null
+
     private data class PendingJsCall(
         val script: String,
         val timeoutMs: Long,
@@ -92,6 +95,20 @@ class MainActivity : AudioServiceActivity() {
         // keeps the intent it was started with, already opened.
         if (savedInstanceState == null) pendingLink = linkFrom(intent)
         super.onCreate(savedInstanceState)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        val waitingPath = pendingInstallApkPath
+        if (waitingPath != null && canRequestApkInstalls()) {
+            pendingInstallApkPath = null
+            val file = java.io.File(waitingPath)
+            if (isSafeUpdateFile(file)) {
+                try {
+                    launchApkInstaller(file)
+                } catch (_: Exception) {}
+            }
+        }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -265,6 +282,88 @@ class MainActivity : AudioServiceActivity() {
                     else -> result.notImplemented()
                 }
             }
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "com.music.kuro/updater")
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "getUpdateCacheDir" -> {
+                        try {
+                            val dir = java.io.File(cacheDir, "kuro_updates").apply { mkdirs() }
+                            result.success(dir.absolutePath)
+                        } catch (e: Exception) {
+                            result.error("CACHE_DIR_ERROR", e.message, null)
+                        }
+                    }
+                    "canInstallPackages" -> result.success(canRequestApkInstalls())
+                    "openInstallPermissionSettings" -> result.success(openUnknownSourcesSettings())
+                    "installApk" -> {
+                        val path = call.argument<String>("path")
+                        if (path.isNullOrBlank()) {
+                            result.success("missing_file")
+                        } else {
+                            result.success(handleInstallApk(java.io.File(path)))
+                        }
+                    }
+                    else -> result.notImplemented()
+                }
+            }
+    }
+
+    private fun canRequestApkInstalls(): Boolean =
+        Build.VERSION.SDK_INT < Build.VERSION_CODES.O || packageManager.canRequestPackageInstalls()
+
+    private fun isSafeUpdateFile(file: java.io.File): Boolean {
+        return try {
+            if (!file.exists() || !file.isFile || file.length() <= 0L) return false
+            val allowedDir = java.io.File(cacheDir, "kuro_updates").canonicalPath
+            val targetPath = file.canonicalPath
+            targetPath.startsWith("$allowedDir${java.io.File.separator}")
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun openUnknownSourcesSettings(): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return true
+        return try {
+            val intent = Intent(
+                android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                android.net.Uri.parse("package:$packageName"),
+            ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            startActivity(intent)
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun handleInstallApk(file: java.io.File): String {
+        if (!isSafeUpdateFile(file)) return "missing_file"
+        if (!canRequestApkInstalls()) {
+            pendingInstallApkPath = file.absolutePath
+            openUnknownSourcesSettings()
+            return "needs_permission"
+        }
+        pendingInstallApkPath = null
+        return try {
+            launchApkInstaller(file)
+            "launched"
+        } catch (_: Exception) {
+            "failed"
+        }
+    }
+
+    private fun launchApkInstaller(file: java.io.File) {
+        val uri = androidx.core.content.FileProvider.getUriForFile(
+            this,
+            "$packageName.updateprovider",
+            file,
+        )
+        val installIntent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(uri, "application/vnd.android.package-archive")
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        startActivity(installIntent)
     }
 
     private fun currentScreen(): android.view.Display? = try {
