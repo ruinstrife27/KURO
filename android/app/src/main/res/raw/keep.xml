@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The media controls and the download notifications name these icons by string, so the resource shrinker
+     cannot see they are used. -->
+<resources xmlns:tools="http://schemas.android.com/tools"
+    tools:keep="@drawable/ic_kuro_favorite,@drawable/ic_kuro_favorite_filled,@drawable/ic_kuro_notification" />

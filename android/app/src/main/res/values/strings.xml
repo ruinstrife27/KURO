@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="kuro_widget_description">What is playing, with previous, play and next</string>
+    <string name="kuro_widget_idle_title">KURO</string>
+    <string name="kuro_widget_idle_artist">Tap to open</string>
+    <string name="kuro_widget_previous">Previous</string>
+    <string name="kuro_widget_play">Play</string>
+    <string name="kuro_widget_pause">Pause</string>
+    <string name="kuro_widget_next">Next</string>
+</resources>

@@ -1,0 +1,464 @@
+{
+ "contents": {
+  "singleColumnMusicWatchNextResultsRenderer": {
+   "tabbedRenderer": {
+    "watchNextTabbedResultsRenderer": {
+     "tabs": [
+      {
+       "tabRenderer": {
+        "content": {
+         "musicQueueRenderer": {
+          "content": {
+           "playlistPanelRenderer": {
+            "contents": [
+             {
+              "playlistPanelVideoRenderer": {
+               "videoId": "L215z9C4Zd8",
+               "title": {
+                "runs": [
+                 {
+                  "text": "Dilaw"
+                 }
+                ]
+               },
+               "lengthText": {
+                "runs": [
+                 {
+                  "text": "4:34"
+                 }
+                ]
+               },
+               "longBylineText": {
+                "runs": [
+                 {
+                  "text": "Maki",
+                  "navigationEndpoint": {
+                   "browseEndpoint": {
+                    "browseId": "UCp0zAalXFeo-0D3geSpHMfA",
+                    "browseEndpointContextSupportedConfigs": {
+                     "browseEndpointContextMusicConfig": {
+                      "pageType": "MUSIC_PAGE_TYPE_ARTIST"
+                     }
+                    }
+                   }
+                  }
+                 },
+                 {
+                  "text": " • "
+                 },
+                 {
+                  "text": "63M views"
+                 },
+                 {
+                  "text": " • "
+                 },
+                 {
+                  "text": "320K likes"
+                 }
+                ]
+               },
+               "selected": true,
+               "thumbnail": {
+                "thumbnails": [
+                 {
+                  "url": "https://i.ytimg.com/vi/L215z9C4Zd8/hq720.jpg?sqp=-oaymwEKCNUGEN8DIABIWg&rs=AMzJL3mNexfVCABxOATFfOI-jwFP_h53Pw",
+                  "width": 853,
+                  "height": 479
+                 }
+                ]
+               },
+               "navigationEndpoint": {
+                "watchEndpoint": {
+                 "videoId": "L215z9C4Zd8",
+                 "watchEndpointMusicSupportedConfigs": {
+                  "watchEndpointMusicConfig": {
+                   "hasPersistentPlaylistPanel": true,
+                   "musicVideoType": "MUSIC_VIDEO_TYPE_OMV"
+                  }
+                 }
+                }
+               }
+              }
+             },
+             {
+              "playlistPanelVideoRenderer": {
+               "videoId": "ihV7NCNeUcs",
+               "title": {
+                "runs": [
+                 {
+                  "text": "Namumula (from How to Spot a Red Flag)"
+                 }
+                ]
+               },
+               "lengthText": {
+                "runs": [
+                 {
+                  "text": "3:45"
+                 }
+                ]
+               },
+               "longBylineText": {
+                "runs": [
+                 {
+                  "text": "Maki",
+                  "navigationEndpoint": {
+                   "browseEndpoint": {
+                    "browseId": "UCp0zAalXFeo-0D3geSpHMfA",
+                    "browseEndpointContextSupportedConfigs": {
+                     "browseEndpointContextMusicConfig": {
+                      "pageType": "MUSIC_PAGE_TYPE_ARTIST"
+                     }
+                    }
+                   }
+                  }
+                 },
+                 {
+                  "text": " • "
+                 },
+                 {
+                  "text": "7.9M views"
+                 },
+                 {
+                  "text": " • "
+                 },
+                 {
+                  "text": "70K likes"
+                 }
+                ]
+               },
+               "selected": true,
+               "thumbnail": {
+                "thumbnails": [
+                 {
+                  "url": "https://i.ytimg.com/vi/ihV7NCNeUcs/hq720.jpg?sqp=-oaymwEKCNUGEN8DIABIWg&rs=AMzJL3nehzwL7ZoxCQICSNEZAdhsdWrxKg",
+                  "width": 853,
+                  "height": 479
+                 }
+                ]
+               },
+               "navigationEndpoint": {
+                "watchEndpoint": {
+                 "videoId": "ihV7NCNeUcs",
+                 "watchEndpointMusicSupportedConfigs": {
+                  "watchEndpointMusicConfig": {
+                   "hasPersistentPlaylistPanel": true,
+                   "musicVideoType": "MUSIC_VIDEO_TYPE_OMV"
+                  }
+                 }
+                }
+               }
+              }
+             },
+             {
+              "playlistPanelVideoRenderer": {
+               "videoId": "B2bnLUce6wI",
+               "title": {
+                "runs": [
+                 {
+                  "text": "Miss Miss"
+                 }
+                ]
+               },
+               "lengthText": {
+                "runs": [
+                 {
+                  "text": "4:26"
+                 }
+                ]
+               },
+               "longBylineText": {
+                "runs": [
+                 {
+                  "text": "Rob Deniel",
+                  "navigationEndpoint": {
+                   "browseEndpoint": {
+                    "browseId": "UC5Qxidh_M28StzrJrn6DWBA",
+                    "browseEndpointContextSupportedConfigs": {
+                     "browseEndpointContextMusicConfig": {
+                      "pageType": "MUSIC_PAGE_TYPE_ARTIST"
+                     }
+                    }
+                   }
+                  }
+                 },
+                 {
+                  "text": " • "
+                 },
+                 {
+                  "text": "49M views"
+                 },
+                 {
+                  "text": " • "
+                 },
+                 {
+                  "text": "87K likes"
+                 }
+                ]
+               },
+               "selected": true,
+               "thumbnail": {
+                "thumbnails": [
+                 {
+                  "url": "https://i.ytimg.com/vi/B2bnLUce6wI/hq720.jpg?sqp=-oaymwEKCNUGEN8DIABIWg&rs=AMzJL3k7n4JPOSgZ43s4qb6P9PcoRnVmPw",
+                  "width": 853,
+                  "height": 479
+                 }
+                ]
+               },
+               "navigationEndpoint": {
+                "watchEndpoint": {
+                 "videoId": "B2bnLUce6wI",
+                 "watchEndpointMusicSupportedConfigs": {
+                  "watchEndpointMusicConfig": {
+                   "hasPersistentPlaylistPanel": true,
+                   "musicVideoType": "MUSIC_VIDEO_TYPE_OMV"
+                  }
+                 }
+                }
+               }
+              }
+             },
+             {
+              "playlistPanelVideoRenderer": {
+               "videoId": "RkX3iiI317k",
+               "title": {
+                "runs": [
+                 {
+                  "text": "Habang Buhay"
+                 }
+                ]
+               },
+               "lengthText": {
+                "runs": [
+                 {
+                  "text": "5:15"
+                 }
+                ]
+               },
+               "longBylineText": {
+                "runs": [
+                 {
+                  "text": "Zack Tabudlo",
+                  "navigationEndpoint": {
+                   "browseEndpoint": {
+                    "browseId": "UCk_fq1NTFHNeZwHw2bcFE1g",
+                    "browseEndpointContextSupportedConfigs": {
+                     "browseEndpointContextMusicConfig": {
+                      "pageType": "MUSIC_PAGE_TYPE_ARTIST"
+                     }
+                    }
+                   }
+                  }
+                 },
+                 {
+                  "text": " • "
+                 },
+                 {
+                  "text": "102M views"
+                 },
+                 {
+                  "text": " • "
+                 },
+                 {
+                  "text": "625K likes"
+                 }
+                ]
+               },
+               "selected": true,
+               "thumbnail": {
+                "thumbnails": [
+                 {
+                  "url": "https://i.ytimg.com/vi/RkX3iiI317k/hq720.jpg?sqp=-oaymwEKCNUGEN8DIABIWg&rs=AMzJL3lPdRnqsjUxcG03kG9cwj3jibFptQ",
+                  "width": 853,
+                  "height": 479
+                 }
+                ]
+               },
+               "navigationEndpoint": {
+                "watchEndpoint": {
+                 "videoId": "RkX3iiI317k",
+                 "watchEndpointMusicSupportedConfigs": {
+                  "watchEndpointMusicConfig": {
+                   "hasPersistentPlaylistPanel": true,
+                   "musicVideoType": "MUSIC_VIDEO_TYPE_OMV"
+                  }
+                 }
+                }
+               }
+              }
+             },
+             {
+              "playlistPanelVideoRenderer": {
+               "videoId": "CqBQiz6DfBE",
+               "title": {
+                "runs": [
+                 {
+                  "text": "Na Para Bang"
+                 }
+                ]
+               },
+               "lengthText": {
+                "runs": [
+                 {
+                  "text": "3:50"
+                 }
+                ]
+               },
+               "longBylineText": {
+                "runs": [
+                 {
+                  "text": "Mariah Deborah",
+                  "navigationEndpoint": {
+                   "browseEndpoint": {
+                    "browseId": "UCUBIpcp9MV1pl0zeheoF5Ng",
+                    "browseEndpointContextSupportedConfigs": {
+                     "browseEndpointContextMusicConfig": {
+                      "pageType": "MUSIC_PAGE_TYPE_ARTIST"
+                     }
+                    }
+                   }
+                  }
+                 },
+                 {
+                  "text": " • "
+                 },
+                 {
+                  "text": "10M views"
+                 },
+                 {
+                  "text": " • "
+                 },
+                 {
+                  "text": "43K likes"
+                 }
+                ]
+               },
+               "selected": true,
+               "thumbnail": {
+                "thumbnails": [
+                 {
+                  "url": "https://i.ytimg.com/vi/CqBQiz6DfBE/hq720.jpg?sqp=-oaymwEKCNUGEN8DIABIWg&rs=AMzJL3l_bbib1lIzTiPcZcFQZiXOP1AO7Q",
+                  "width": 853,
+                  "height": 479
+                 }
+                ]
+               },
+               "navigationEndpoint": {
+                "watchEndpoint": {
+                 "videoId": "CqBQiz6DfBE",
+                 "watchEndpointMusicSupportedConfigs": {
+                  "watchEndpointMusicConfig": {
+                   "hasPersistentPlaylistPanel": true,
+                   "musicVideoType": "MUSIC_VIDEO_TYPE_OMV"
+                  }
+                 }
+                }
+               }
+              }
+             },
+             {
+              "playlistPanelVideoRenderer": {
+               "videoId": "9tLglpFAyIg",
+               "title": {
+                "runs": [
+                 {
+                  "text": "Mahika"
+                 }
+                ]
+               },
+               "lengthText": {
+                "runs": [
+                 {
+                  "text": "3:49"
+                 }
+                ]
+               },
+               "longBylineText": {
+                "runs": [
+                 {
+                  "text": "Janine Berdin",
+                  "navigationEndpoint": {
+                   "browseEndpoint": {
+                    "browseId": "UChNvC04eQWlooUViSXr3NAg",
+                    "browseEndpointContextSupportedConfigs": {
+                     "browseEndpointContextMusicConfig": {
+                      "pageType": "MUSIC_PAGE_TYPE_ARTIST"
+                     }
+                    }
+                   }
+                  }
+                 },
+                 {
+                  "text": " & "
+                 },
+                 {
+                  "text": "Adie",
+                  "navigationEndpoint": {
+                   "browseEndpoint": {
+                    "browseId": "UCEjkelZik-VC4OFG7hwZcbg",
+                    "browseEndpointContextSupportedConfigs": {
+                     "browseEndpointContextMusicConfig": {
+                      "pageType": "MUSIC_PAGE_TYPE_ARTIST"
+                     }
+                    }
+                   }
+                  }
+                 },
+                 {
+                  "text": " • "
+                 },
+                 {
+                  "text": "70M views"
+                 },
+                 {
+                  "text": " • "
+                 },
+                 {
+                  "text": "245K likes"
+                 }
+                ]
+               },
+               "selected": true,
+               "thumbnail": {
+                "thumbnails": [
+                 {
+                  "url": "https://i.ytimg.com/vi/9tLglpFAyIg/hq720.jpg?sqp=-oaymwEKCNUGEN8DIABIWg&rs=AMzJL3mW2PQlhS_ON2l52wRtzIqznLL8hw",
+                  "width": 853,
+                  "height": 479
+                 }
+                ]
+               },
+               "navigationEndpoint": {
+                "watchEndpoint": {
+                 "videoId": "9tLglpFAyIg",
+                 "watchEndpointMusicSupportedConfigs": {
+                  "watchEndpointMusicConfig": {
+                   "hasPersistentPlaylistPanel": true,
+                   "musicVideoType": "MUSIC_VIDEO_TYPE_OMV"
+                  }
+                 }
+                }
+               }
+              }
+             }
+            ],
+            "isInfinite": true,
+            "continuations": [
+             {
+              "nextRadioContinuationData": {
+               "continuation": "CDISWxILNkdMXzBQZG5xYzAiEVJEQU1WTUwyMTV6OUM0WmQ4MiR3QUVCOGdFQ2VBSHFCQXRNTWpFMWVqbERORnBrT0ElM0QlM0Q4MfoBEEQ2MjVBQjQwMjk0RDM4MUQYCg%3D%3D"
+              }
+             }
+            ]
+           }
+          }
+         }
+        }
+       }
+      }
+     ]
+    }
+   }
+  }
+ }
+}

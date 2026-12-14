@@ -1,0 +1,7 @@
+# Copy this file to android/key.properties and fill it in. That file is ignored by git.
+# storeFile is the full path to your keystore, kept OUTSIDE the project and backed
+# up somewhere safe: lose it and updates can no longer be installed over the app.
+storePassword=CHANGE_ME
+keyPassword=CHANGE_ME
+keyAlias=kuro
+storeFile=C:/Users/YOUR_NAME/kuro-keys/kuro-release.jks

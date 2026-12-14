@@ -1,0 +1,259 @@
+{
+ "contents": {
+  "singleColumnMusicWatchNextResultsRenderer": {
+   "tabbedRenderer": {
+    "watchNextTabbedResultsRenderer": {
+     "tabs": [
+      {
+       "tabRenderer": {
+        "content": {
+         "musicQueueRenderer": {
+          "content": {
+           "playlistPanelRenderer": {
+            "contents": [
+             {
+              "playlistPanelVideoRenderer": {
+               "videoId": "MMvlxSupSVE",
+               "title": {
+                "runs": [
+                 {
+                  "text": "Best Friend"
+                 }
+                ]
+               },
+               "lengthText": {
+                "runs": [
+                 {
+                  "text": "4:23"
+                 }
+                ],
+                "accessibility": {
+                 "accessibilityData": {
+                  "label": "4 minutes, 23 seconds"
+                 }
+                }
+               },
+               "longBylineText": {
+                "runs": [
+                 {
+                  "text": "Rex Orange County",
+                  "navigationEndpoint": {
+                   "browseEndpoint": {
+                    "browseId": "UCRI-Ds5eY70A4oeHggAFBbg",
+                    "browseEndpointContextSupportedConfigs": {
+                     "browseEndpointContextMusicConfig": {
+                      "pageType": "MUSIC_PAGE_TYPE_ARTIST"
+                     }
+                    }
+                   }
+                  }
+                 },
+                 {
+                  "text": " • "
+                 },
+                 {
+                  "text": "Best Friend",
+                  "navigationEndpoint": {
+                   "browseEndpoint": {
+                    "browseId": "MPREb_Yc1w1LL146u",
+                    "browseEndpointContextSupportedConfigs": {
+                     "browseEndpointContextMusicConfig": {
+                      "pageType": "MUSIC_PAGE_TYPE_ALBUM"
+                     }
+                    }
+                   }
+                  }
+                 },
+                 {
+                  "text": " • "
+                 },
+                 {
+                  "text": "2017"
+                 }
+                ]
+               },
+               "selected": true,
+               "thumbnail": {
+                "thumbnails": [
+                 {
+                  "url": "https://yt3.googleusercontent.com/c95uKWCafaUKEC_vVTJ6PaAxONPAIdaP_7ZX2qRkqTTLS-nCcXo-wX9Ksz8Gp02CS2Lhs-N6CgRHrGbz=w544-h544-l90-rj",
+                  "width": 544,
+                  "height": 544
+                 }
+                ]
+               },
+               "navigationEndpoint": {
+                "watchEndpoint": {
+                 "videoId": "MMvlxSupSVE",
+                 "watchEndpointMusicSupportedConfigs": {
+                  "watchEndpointMusicConfig": {
+                   "hasPersistentPlaylistPanel": true,
+                   "musicVideoType": "MUSIC_VIDEO_TYPE_ATV"
+                  }
+                 }
+                }
+               }
+              }
+             },
+             {
+              "playlistPanelVideoRenderer": {
+               "videoId": "fHCraDGaotM",
+               "title": {
+                "runs": [
+                 {
+                  "text": "Rex Orange County - Hopelessly Devoted To You Cover (BBC Session)"
+                 }
+                ]
+               },
+               "lengthText": {
+                "runs": [
+                 {
+                  "text": "3:58"
+                 }
+                ],
+                "accessibility": {
+                 "accessibilityData": {
+                  "label": "3 minutes, 58 seconds"
+                 }
+                }
+               },
+               "longBylineText": {
+                "runs": [
+                 {
+                  "text": "ciri",
+                  "navigationEndpoint": {
+                   "browseEndpoint": {
+                    "browseId": "UCDVFY_WrN5GCnmglOxhZ_4g",
+                    "browseEndpointContextSupportedConfigs": {
+                     "browseEndpointContextMusicConfig": {
+                      "pageType": "MUSIC_PAGE_TYPE_USER_CHANNEL"
+                     }
+                    }
+                   }
+                  }
+                 },
+                 {
+                  "text": " • "
+                 },
+                 {
+                  "text": "4M views"
+                 },
+                 {
+                  "text": " • "
+                 },
+                 {
+                  "text": "71K likes"
+                 }
+                ]
+               },
+               "selected": false,
+               "thumbnail": {
+                "thumbnails": [
+                 {
+                  "url": "https://i.ytimg.com/vi/fHCraDGaotM/hq720.jpg?sqp=-oaymwEKCNUGEN8DIABIWg&rs=AMzJL3n0qws_Es9v_cuxsBo_xwz1wlIX0A",
+                  "width": 853,
+                  "height": 479
+                 }
+                ]
+               },
+               "navigationEndpoint": {
+                "watchEndpoint": {
+                 "videoId": "fHCraDGaotM",
+                 "watchEndpointMusicSupportedConfigs": {
+                  "watchEndpointMusicConfig": {
+                   "hasPersistentPlaylistPanel": true,
+                   "musicVideoType": "MUSIC_VIDEO_TYPE_UGC"
+                  }
+                 }
+                }
+               }
+              }
+             },
+             {
+              "playlistPanelVideoRenderer": {
+               "videoId": "uo33QyBaZ4w",
+               "title": {
+                "runs": [
+                 {
+                  "text": "Always (Official Lyric Video)"
+                 }
+                ]
+               },
+               "lengthText": {
+                "runs": [
+                 {
+                  "text": "3:46"
+                 }
+                ],
+                "accessibility": {
+                 "accessibilityData": {
+                  "label": "3 minutes, 46 seconds"
+                 }
+                }
+               },
+               "longBylineText": {
+                "runs": [
+                 {
+                  "text": "Daniel Caesar",
+                  "navigationEndpoint": {
+                   "browseEndpoint": {
+                    "browseId": "UCcbtSIy5DlnpVIxW8hIvxBw",
+                    "browseEndpointContextSupportedConfigs": {
+                     "browseEndpointContextMusicConfig": {
+                      "pageType": "MUSIC_PAGE_TYPE_ARTIST"
+                     }
+                    }
+                   }
+                  }
+                 },
+                 {
+                  "text": " • "
+                 },
+                 {
+                  "text": "11M views"
+                 },
+                 {
+                  "text": " • "
+                 },
+                 {
+                  "text": "95K likes"
+                 }
+                ]
+               },
+               "selected": false,
+               "thumbnail": {
+                "thumbnails": [
+                 {
+                  "url": "https://i.ytimg.com/vi/uo33QyBaZ4w/hq720.jpg?sqp=-oaymwEKCNUGEN8DIABIWg&rs=AMzJL3l5ihgzLnR9R8tQB6_te6pJNldzCQ",
+                  "width": 853,
+                  "height": 479
+                 }
+                ]
+               },
+               "navigationEndpoint": {
+                "watchEndpoint": {
+                 "videoId": "uo33QyBaZ4w",
+                 "watchEndpointMusicSupportedConfigs": {
+                  "watchEndpointMusicConfig": {
+                   "hasPersistentPlaylistPanel": true,
+                   "musicVideoType": "MUSIC_VIDEO_TYPE_OMV"
+                  }
+                 }
+                }
+               }
+              }
+             }
+            ],
+            "isInfinite": true
+           }
+          }
+         }
+        }
+       }
+      }
+     ]
+    }
+   }
+  }
+ }
+}
