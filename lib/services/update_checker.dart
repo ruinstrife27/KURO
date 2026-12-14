@@ -96,14 +96,21 @@ class UpdateChecker {
   }
 
   /// The update worth bringing up on its own now, or null when there is none,
-  /// it was asked about recently, or the listener skipped this one.
+  /// it was asked about recently (unless [force] is true, such as on a fresh
+  /// launch or Home pull-to-refresh), or the listener skipped this one.
   ///
   /// Only a reached GitHub counts as a check: a failed one is not stamped, so
-  /// a phone that was offline this morning still asks this afternoon.
-  Future<AppUpdate?> pending({required String current, DateTime? now}) async {
+  /// a phone that was offline earlier still asks as soon as it is back online.
+  Future<AppUpdate?> pending({
+    required String current,
+    DateTime? now,
+    bool force = false,
+  }) async {
     final at = now ?? DateTime.now();
-    final last = await _storage.loadLastUpdateCheck();
-    if (!UpdateRules.shouldCheck(lastCheck: last, now: at)) return null;
+    if (!force) {
+      final last = await _storage.loadLastUpdateCheck();
+      if (!UpdateRules.shouldCheck(lastCheck: last, now: at)) return null;
+    }
 
     final (outcome, newest) = await latest();
     if (outcome == LatestOutcome.unreachable) return null;

@@ -18,38 +18,37 @@ enum UpdateCheckOutcome {
   failed,
 }
 
-/// Looks for a newer KURO once the app is open, and runs the check the listener
-/// asks for in About.
-///
-/// The look of its own accord waits [delay] so it never competes with the first
-/// screen's loading, happens once an app run, and is dropped while the device
-/// is offline. Nothing is shown unless a newer release is actually out: the
-/// app's frame watches [found] and brings up the sheet.
+/// Looks for a newer KURO once the app opens, on foreground resume when due,
+/// on Home pull-to-refresh, and whenever the listener asks in Settings.
 class UpdateWatch {
   UpdateWatch({UpdateChecker? checker}) : _checker = checker ?? UpdateChecker();
 
-  /// The one the app's frame and the settings use. Tests put their own here.
+  /// The one the app's frame, Home, and Settings share. Tests put their own here.
   static UpdateWatch shared = UpdateWatch();
 
   final UpdateChecker _checker;
 
-  /// How long after the app opens the quiet look is made.
-  static const delay = Duration(seconds: 5);
+  /// How long after the app opens the initial look runs, so the first frame
+  /// settles smoothly before querying GitHub.
+  static const delay = Duration(milliseconds: 2500);
 
-  /// The release worth a toast/sheet once the quiet look has found one. Cleared
-  /// as soon as the toast has been shown so it does not repeat.
+  /// Emits when a newly discovered release should open the Update Sheet modal
+  /// automatically on Home (at most once per version per app session).
   final ValueNotifier<AppUpdate?> found = ValueNotifier<AppUpdate?>(null);
 
-  /// The newer release currently known to be available (stays set when the
-  /// listener taps "Later" or lets the toast pass, so Settings can show an
-  /// "Update ready" badge until they install or skip it).
+  /// The newer release currently known to be available. Stays set when the
+  /// listener taps "Later" so Home and Settings show an "Update available"
+  /// banner/badge until they install or skip it.
   final ValueNotifier<AppUpdate?> available = ValueNotifier<AppUpdate?>(null);
 
   Timer? _timer;
   bool _looked = false;
+  bool _checking = false;
+  String? _promptedVersion;
 
-  /// Starts the quiet look. Later calls do nothing, so returning to the frame
-  /// never asks twice.
+  /// Starts the startup look once per app run. Checks GitHub immediately after
+  /// [wait] regardless of the 15-minute resume window (still respecting any
+  /// version the listener explicitly skipped).
   void start({
     required String current,
     required bool Function() isOffline,
@@ -60,23 +59,49 @@ class UpdateWatch {
     _timer = Timer(wait, () {
       _timer = null;
       if (isOffline()) return;
-      unawaited(_look(current));
+      unawaited(_look(current, force: true));
     });
   }
 
-  Future<void> _look(String current) async {
-    final update = await _checker.pending(current: current);
-    if (update != null) {
-      available.value = update;
-      found.value = update;
+  /// Checks on foreground resume when at least [UpdateRules.checkEvery] (15m)
+  /// has passed since the last check.
+  Future<void> checkIfDue({
+    required String current,
+    required bool Function() isOffline,
+  }) async {
+    if (isOffline()) return;
+    await _look(current, force: false);
+  }
+
+  /// Checks immediately (e.g. when pulling to refresh Home), bypassing the
+  /// 15-minute cooldown while still staying quiet for a skipped version.
+  Future<void> refreshSilently({
+    required String current,
+    required bool Function() isOffline,
+  }) async {
+    if (isOffline()) return;
+    await _look(current, force: true);
+  }
+
+  Future<void> _look(String current, {required bool force}) async {
+    if (_checking) return;
+    _checking = true;
+    try {
+      final update = await _checker.pending(current: current, force: force);
+      if (update != null) {
+        available.value = update;
+        if (_promptedVersion != update.version) {
+          _promptedVersion = update.version;
+          found.value = update;
+        }
+      }
+    } finally {
+      _checking = false;
     }
   }
 
-  /// The check the listener asked for: it always asks GitHub, and a release
-  /// they skipped is still reported, because this time they asked for it.
-  ///
-  /// A repository with nothing published yet counts as up to date: GitHub was
-  /// reached and there is nothing newer to install, which is not a failure.
+  /// The check the listener asked for in Settings: always queries GitHub, and
+  /// still reports a previously skipped release because they asked directly.
   Future<(UpdateCheckOutcome, AppUpdate?)> checkNow({
     required String current,
   }) async {
@@ -90,6 +115,7 @@ class UpdateWatch {
       case LatestOutcome.found:
         if (UpdateRules.isNewer(newest!.version, current)) {
           available.value = newest;
+          _promptedVersion = newest.version;
           return (UpdateCheckOutcome.found, newest);
         }
         available.value = null;
@@ -97,23 +123,23 @@ class UpdateWatch {
     }
   }
 
-  /// Records [update] as available for the Settings badge (e.g. after "Later").
+  /// Records [update] as available for the Home banner & Settings badge.
   void noteAvailable(AppUpdate update) => available.value = update;
 
-  /// Clears the Settings badge once [version] has been launched or skipped.
+  /// Clears the Home banner & Settings badge once [version] is installed or skipped.
   void dismissAvailable(String version) {
     if (available.value?.version == version) {
       available.value = null;
     }
   }
 
-  /// Not to be asked about [version] again by itself.
+  /// Silences automatic prompts and Home banners for [version].
   Future<void> skip(String version) {
     dismissAvailable(version);
     return _checker.skip(version);
   }
 
-  /// Forgets what was found, once the toast/sheet has shown it.
+  /// Clears the one-shot modal trigger once shown.
   void clear() => found.value = null;
 
   void stop() {
@@ -125,6 +151,8 @@ class UpdateWatch {
   void resetForTesting() {
     stop();
     _looked = false;
+    _checking = false;
+    _promptedVersion = null;
     found.value = null;
     available.value = null;
   }

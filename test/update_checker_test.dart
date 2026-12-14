@@ -80,17 +80,17 @@ void main() {
       expect(UpdateRules.shouldCheck(lastCheck: null, now: now), isTrue);
     });
 
-    test('waits out the day after a check', () {
+    test('waits out the 15-minute resume cooldown after a check', () {
       expect(
         UpdateRules.shouldCheck(
-          lastCheck: now.subtract(const Duration(hours: 23)),
+          lastCheck: now.subtract(const Duration(minutes: 14)),
           now: now,
         ),
         isFalse,
       );
       expect(
         UpdateRules.shouldCheck(
-          lastCheck: now.subtract(const Duration(hours: 25)),
+          lastCheck: now.subtract(const Duration(minutes: 16)),
           now: now,
         ),
         isTrue,
@@ -293,15 +293,24 @@ void main() {
       expect(update?.version, '1.1.0');
       expect(await StorageService().loadLastUpdateCheck(), at);
 
-      // Later the same day the saved answer stands; GitHub is left alone.
+      // Within the 15-minute resume cooldown, passive checks leave GitHub alone...
       expect(
         await checker.pending(
           current: '1.0.0',
-          now: at.add(const Duration(hours: 2)),
+          now: at.add(const Duration(minutes: 5)),
         ),
         isNull,
       );
       expect(calls, 1);
+
+      // ...unless force is true (cold launch or Home pull-to-refresh).
+      final forced = await checker.pending(
+        current: '1.0.0',
+        now: at.add(const Duration(minutes: 5)),
+        force: true,
+      );
+      expect(forced?.version, '1.1.0');
+      expect(calls, 2);
     });
 
     test('a repository with nothing published still counts as a check', () async {
@@ -319,7 +328,7 @@ void main() {
       expect(
         await checker.pending(
           current: '1.0.0',
-          now: at.add(const Duration(hours: 2)),
+          now: at.add(const Duration(minutes: 5)),
         ),
         isNull,
       );

@@ -12,6 +12,7 @@ import '../../services/made_for_you_planner.dart';
 import '../../services/music_service.dart';
 import '../../services/recommendation_engine_service.dart';
 import '../../services/trending_songs.dart';
+import '../../services/update_watch.dart';
 import '../../providers/artists_for_you_provider.dart';
 import '../../providers/community_playlists_provider.dart';
 import '../../providers/connectivity_provider.dart';
@@ -35,11 +36,13 @@ import '../home/offline_sections.dart';
 import '../home/see_all/moods_screen.dart';
 import '../home/see_all/song_feed_screen.dart';
 import '../home/account_feed_section.dart';
+import '../home/update_available_banner.dart';
 import '../home/wrapped_banner.dart';
 import '../home/your_mixes_section.dart';
 import '../profile/wrapped_stage.dart';
 import '../widgets/kuro_refresh_control.dart';
 import 'profile_screen.dart';
+import 'settings_screen.dart' show kuroVersion;
 
 /// The Home tab, headed by the KURO logo. This widget only lays the page out; the song rows live
 /// in [HomeFeedProvider] (loaded at start-up, before this screen opens) and each
@@ -102,6 +105,12 @@ class _HomeScreenState extends State<HomeScreen>
     setState(() => _round++);
     final online = await connectivity.check();
     if (!online) return;
+    unawaited(
+      UpdateWatch.shared.refreshSilently(
+        current: kuroVersion,
+        isOffline: () => connectivity.isOffline,
+      ),
+    );
     await Future.wait([feed.load(), artists.refresh(library), community.refresh(library)]);
   }
 
@@ -176,6 +185,7 @@ class _HomeScreenState extends State<HomeScreen>
                       return SliverList(
                         delegate: SliverChildListDelegate([
                           const SlowConnectionBanner(),
+                          const UpdateAvailableBanner(),
                           // Wrapped spotlight sits right above the Continue Listening banner during Dec 1 – Jan 7.
                           WrappedBanner(clock: widget.clock),
                           // Resume card: collapses while playing, never shown on a fresh install.

@@ -3,9 +3,10 @@
 class UpdateRules {
   const UpdateRules._();
 
-  /// How long an answer from GitHub is trusted before asking again, so opening
-  /// the app does not cost a request every time.
-  static const checkEvery = Duration(hours: 24);
+  /// How long an answer from GitHub is trusted during background-to-foreground
+  /// resumes before asking again (4 requests/hour max — well below GitHub's
+  /// 60/hour per-IP unauthenticated limit).
+  static const checkEvery = Duration(minutes: 15);
 
   /// Most lines of a release's own words kept for the sheet.
   static const maxNoteLines = 8;

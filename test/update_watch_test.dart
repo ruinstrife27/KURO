@@ -98,6 +98,44 @@ void main() {
       expect(fake.calls, 0);
       expect(fake.watch.found.value, isNull);
     });
+
+    test('cold launch checks immediately even if checked a minute ago', () async {
+      await StorageService().saveLastUpdateCheck(DateTime.now());
+      final fake = _Fake((_) async => _release());
+      fake.watch.start(current: '1.0.0', isOffline: () => false, wait: _soon);
+      await _settle();
+
+      expect(fake.calls, 1);
+      expect(fake.watch.found.value?.version, '1.1.0');
+      expect(fake.watch.available.value?.version, '1.1.0');
+    });
+
+    test('checkIfDue respects 15-minute cooldown while refreshSilently checks immediately once per version', () async {
+      await StorageService().saveLastUpdateCheck(DateTime.now());
+      final fake = _Fake((_) async => _release());
+
+      await fake.watch.checkIfDue(current: '1.0.0', isOffline: () => false);
+      expect(fake.calls, 0, reason: 'still inside 15-minute resume cooldown');
+
+      await fake.watch.refreshSilently(
+        current: '1.0.0',
+        isOffline: () => false,
+      );
+      expect(fake.calls, 1);
+      expect(fake.watch.found.value?.version, '1.1.0');
+      expect(fake.watch.available.value?.version, '1.1.0');
+
+      // User dismissed modal (Later): subsequent pull-to-refresh keeps banner
+      // available without re-popping the modal for the same version.
+      fake.watch.clear();
+      await fake.watch.refreshSilently(
+        current: '1.0.0',
+        isOffline: () => false,
+      );
+      expect(fake.calls, 2);
+      expect(fake.watch.found.value, isNull);
+      expect(fake.watch.available.value?.version, '1.1.0');
+    });
   });
 
   group('the check asked for in About', () {

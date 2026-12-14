@@ -87,6 +87,7 @@ class _MainScaffoldState extends State<MainScaffold>
   StreamSubscription<int>? _removedForLimit;
   LibraryProvider? _observedLibrary;
   bool _checkedWrappedNotification = false;
+  bool _showingUpdateSheet = false;
   late final WrappedNotificationCoordinator _wrappedCoordinator =
       WrappedNotificationCoordinator();
 
@@ -201,27 +202,30 @@ class _MainScaffoldState extends State<MainScaffold>
     await showWhatsNewSheet(context, version: kuroVersion, notes: notes);
   }
 
-  /// A newer release is out: offer it quietly, so nothing is covered while the
-  /// listener is in the middle of something. The sheet has what changed and the
-  /// way to get it.
+  /// A newer release is out: bring up the Update Sheet modal once on Home so
+  /// the listener sees it right away without digging into Settings. If they
+  /// tap "Later", the persistent Home banner and Settings badge remain visible.
   void _updateFound() {
     final update = UpdateWatch.shared.found.value;
     if (update == null || !mounted) return;
-    if (WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed) {
+    final lifecycle = WidgetsBinding.instance.lifecycleState;
+    if (lifecycle != null && lifecycle != AppLifecycleState.resumed) {
       return;
     }
     UpdateWatch.shared.clear();
-    LiquidGlassToast.show(
-      context,
-      message: 'Update available',
-      subtitle: 'Version ${update.version} is out',
-      icon: Icons.system_update_alt_rounded,
-      duration: const Duration(seconds: 6),
-      actionLabel: 'View',
-      onAction: () => unawaited(
-        showUpdateSheet(context, update: update, current: kuroVersion),
-      ),
-    );
+    if (_showingUpdateSheet) return;
+    _showingUpdateSheet = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted) {
+        _showingUpdateSheet = false;
+        return;
+      }
+      try {
+        await showUpdateSheet(context, update: update, current: kuroVersion);
+      } finally {
+        _showingUpdateSheet = false;
+      }
+    });
   }
 
   /// A Keep-offline sync was held back for lack of room: say so, once.
@@ -248,6 +252,13 @@ class _MainScaffoldState extends State<MainScaffold>
     // are still missing.
     if (state == AppLifecycleState.resumed) {
       unawaited(OfflinePlaylistSync.shared?.sync());
+      final connectivity = context.read<ConnectivityProvider?>();
+      unawaited(
+        UpdateWatch.shared.checkIfDue(
+          current: kuroVersion,
+          isOffline: () => connectivity?.isOffline ?? false,
+        ),
+      );
     } else if (state == AppLifecycleState.inactive ||
         state == AppLifecycleState.paused ||
         state == AppLifecycleState.detached) {
