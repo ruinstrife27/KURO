@@ -22,8 +22,19 @@ class WhatsNew {
   _fetchRelease;
 
   /// Keeps [update]'s words for the build that is about to be installed.
-  Future<void> remember(AppUpdate update) =>
-      _storage.savePendingUpdate(version: update.version, notes: update.notes);
+  Future<void> remember(AppUpdate update) async {
+    await _storage.savePendingUpdate(
+      version: update.version,
+      notes: update.notes,
+    );
+    final trimmed = update.notes.trim();
+    if (UpdateRules.parseNotes(trimmed).isNotEmpty) {
+      await _storage.saveCachedReleaseNotes(
+        version: update.version,
+        notes: trimmed,
+      );
+    }
+  }
 
   /// Summarised words kept locally before install (up to 8 lines), or null.
   Future<String?> take({required String current}) async {
@@ -52,7 +63,9 @@ class WhatsNew {
       if (UpdateRules.compare(version, current) != 0) return null;
 
       final raw = (kept['notes'] ?? '').trim();
-      return UpdateRules.parseNotes(raw).isEmpty ? null : raw;
+      if (UpdateRules.parseNotes(raw).isEmpty) return null;
+      await _storage.saveCachedReleaseNotes(version: current, notes: raw);
+      return raw;
     }
 
     final lastSeen = await _storage.loadLastSeenVersion();
@@ -81,6 +94,28 @@ class WhatsNew {
     }
     await _storage.saveLastSeenVersion(current);
     final raw = (release?.notes ?? '').trim();
-    return UpdateRules.parseNotes(raw).isEmpty ? null : raw;
+    if (UpdateRules.parseNotes(raw).isEmpty) return null;
+    await _storage.saveCachedReleaseNotes(version: current, notes: raw);
+    return raw;
+  }
+
+  /// Returns release notes for [version] from local cache first, falling back
+  /// to GitHub Releases tag lookup (and caching the result) when online.
+  Future<String?> notesForVersion(
+    String version, {
+    bool allowNetwork = true,
+  }) async {
+    final cached = await _storage.loadCachedReleaseNotes(version);
+    if (cached != null && UpdateRules.parseNotes(cached).isNotEmpty) {
+      return cached;
+    }
+    if (!allowNetwork) return null;
+    final loader = _fetchRelease ?? UpdateChecker().forTag;
+    final (outcome, release) = await loader(version);
+    if (outcome != LatestOutcome.found || release == null) return null;
+    final raw = release.notes.trim();
+    if (UpdateRules.parseNotes(raw).isEmpty) return null;
+    await _storage.saveCachedReleaseNotes(version: version, notes: raw);
+    return raw;
   }
 }

@@ -24,16 +24,18 @@ import '../../providers/library_provider.dart';
 import '../settings/about_sheet.dart';
 import '../settings/backup_actions.dart';
 import '../settings/update_sheet.dart';
+import '../settings/whats_new_sheet.dart';
 import '../widgets/kuro_loader.dart';
 import '../../services/refresh_rate.dart';
 import '../../services/sleep_timer_rules.dart';
 import '../../services/song_fade_rules.dart';
 import '../../services/stream_quality.dart';
 import '../../services/update_watch.dart';
+import '../../services/whats_new.dart';
 import 'playlist_storage_screen.dart';
 
 /// The app's version, the same as `version:` in pubspec.yaml (a test checks).
-const String kuroVersion = '1.1.1';
+const String kuroVersion = '1.1.2';
 
 /// The version shown at the foot of the settings and in About.
 const String kuroVersionLabel = 'KURO · v$kuroVersion';
@@ -88,6 +90,11 @@ class _Entry {
 
 const _entries = [
   _Entry('Theme', SettingsGroup.appearance, 'midnight linen dark light'),
+  _Entry(
+    'Match phone',
+    SettingsGroup.appearance,
+    'system auto day night brightness dark light theme',
+  ),
   _Entry('Accent colour', SettingsGroup.appearance, 'color brand'),
   _Entry('Typography', SettingsGroup.appearance, 'font'),
   _Entry('Dock density', SettingsGroup.appearance, 'navigation tabs'),
@@ -109,7 +116,22 @@ const _entries = [
     'background mesh gradient cover',
   ),
   _Entry('Haptics', SettingsGroup.playback, 'vibration touch feedback'),
-  _Entry('Stream quality', SettingsGroup.playback, 'bitrate data audio'),
+  _Entry(
+    'Keep screen on for lyrics',
+    SettingsGroup.playback,
+    'awake wake timeout display dim words',
+  ),
+  _Entry(
+    'Resume on headphones',
+    SettingsGroup.playback,
+    'bluetooth earbuds headset plug wired auto play connect',
+  ),
+  _Entry('Stream quality', SettingsGroup.playback, 'bitrate data audio wifi'),
+  _Entry(
+    'Mobile data quality',
+    SettingsGroup.playback,
+    'cellular data saver bitrate 4g 5g',
+  ),
   _Entry('Equalizer', SettingsGroup.playback, 'bass treble sound'),
   _Entry('Skip silence', SettingsGroup.playback, 'gaps quiet'),
   _Entry(
@@ -126,7 +148,7 @@ const _entries = [
   _Entry(
     'Sleep timer length',
     SettingsGroup.playback,
-    'default minutes hour stop night',
+    'default minutes hour stop night end of song',
   ),
   _Entry(
     'Fade out',
@@ -173,7 +195,7 @@ const _entries = [
     SettingsGroup.storage,
     'liked hearts auto download wifi charging',
   ),
-  _Entry('Cache limit', SettingsGroup.storage, 'budget size'),
+  _Entry('Cache limit', SettingsGroup.storage, 'budget size off disable'),
   _Entry(
     'Download over Wi-Fi only',
     SettingsGroup.storage,
@@ -200,9 +222,24 @@ const _entries = [
     'auto automatic favourites offline',
   ),
   _Entry(
+    'Pause listening history',
+    SettingsGroup.storage,
+    'privacy incognito private stats recommendations',
+  ),
+  _Entry(
     'Clear listening history',
     SettingsGroup.storage,
     'privacy recent played',
+  ),
+  _Entry(
+    'Save search history',
+    SettingsGroup.storage,
+    'privacy recent queries remember searches',
+  ),
+  _Entry(
+    'Clear search history',
+    SettingsGroup.storage,
+    'privacy recent queries delete searches',
   ),
   _Entry(
     'Debug console',
@@ -218,9 +255,19 @@ const _entries = [
     'version credits created legal licence license copyright gpl disclaimer',
   ),
   _Entry(
+    'Automatic update checks',
+    null,
+    'background startup github release',
+  ),
+  _Entry(
     'Check for updates',
     null,
     'version upgrade newer build release github download',
+  ),
+  _Entry(
+    "What's new",
+    null,
+    'changelog release notes changes version whats new',
   ),
 ];
 
@@ -237,12 +284,37 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   /// True while GitHub is being asked about a newer build.
   bool _checkingUpdate = false;
+  bool _loadingWhatsNew = false;
 
   Future<void> _checkForUpdates() async {
     if (_checkingUpdate) return;
     setState(() => _checkingUpdate = true);
     await runUpdateCheck(context, current: kuroVersion);
     if (mounted) setState(() => _checkingUpdate = false);
+  }
+
+  Future<void> _openWhatsNew() async {
+    if (_loadingWhatsNew) return;
+    setState(() => _loadingWhatsNew = true);
+    String? notes;
+    try {
+      notes = await WhatsNew(
+        fetchRelease: UpdateWatch.shared.checker.forTag,
+      ).notesForVersion(kuroVersion);
+    } finally {
+      if (mounted) setState(() => _loadingWhatsNew = false);
+    }
+    if (!mounted) return;
+    if (notes == null) {
+      LiquidGlassToast.show(
+        context,
+        message: 'No release notes saved for v$kuroVersion',
+        subtitle: 'Connect to the internet to fetch them from GitHub',
+        icon: Icons.info_outline_rounded,
+      );
+      return;
+    }
+    await showWhatsNewSheet(context, version: kuroVersion, notes: notes);
   }
 
   @override
@@ -269,6 +341,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   @override
   Widget build(BuildContext context) {
     final kuro = context.kuro;
+    final settings = context.watch<SettingsProvider?>();
     final found = [
       for (final e in _entries)
         if (e.matches(_query.text)) e,
@@ -339,10 +412,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   icon: entry.group?.icon ?? Icons.system_update_alt_rounded,
                   onTap: () {
                     final group = entry.group;
-                    if (group == null) {
-                      unawaited(_checkForUpdates());
-                    } else {
+                    if (group != null) {
                       _open(group);
+                    } else if (entry.title == "What's new") {
+                      unawaited(_openWhatsNew());
+                    } else if (entry.title == 'Automatic update checks') {
+                      setState(_query.clear);
+                    } else {
+                      unawaited(_checkForUpdates());
                     }
                   },
                 ),
@@ -366,6 +443,20 @@ class _SettingsScreenState extends State<SettingsScreen> {
               final hasPending = pendingUpdate != null;
               return SettingsCard(
                 children: [
+                  if (settings != null)
+                    SettingsRow(
+                      title: 'Automatic update checks',
+                      icon: Icons.autorenew_rounded,
+                      detail: 'Check GitHub quietly when KURO opens',
+                      value: settings.autoUpdateCheck ? 'On' : 'Off',
+                      chevron: false,
+                      semanticsToggled: settings.autoUpdateCheck,
+                      onTap: () {
+                        final next = !settings.autoUpdateCheck;
+                        if (!next) UpdateWatch.shared.stop();
+                        unawaited(settings.setAutoUpdateCheck(next));
+                      },
+                    ),
                   SettingsRow(
                     title: 'Check for updates',
                     icon: Icons.system_update_alt_rounded,
@@ -408,6 +499,20 @@ class _SettingsScreenState extends State<SettingsScreen> {
                             current: kuroVersion,
                           )
                         : _checkForUpdates,
+                  ),
+                  SettingsRow(
+                    title: "What's new",
+                    icon: Icons.auto_awesome_outlined,
+                    detail: 'Changes in version $kuroVersion',
+                    chevron: !_loadingWhatsNew,
+                    trailing: _loadingWhatsNew
+                        ? KuroLoader(
+                            size: 18,
+                            color: kuro.inkMuted,
+                            semanticLabel: 'Loading release notes',
+                          )
+                        : null,
+                    onTap: _loadingWhatsNew ? null : _openWhatsNew,
                   ),
                 ],
               );
@@ -505,6 +610,13 @@ class SettingsGroupPage extends StatelessWidget {
                 ),
               ),
             ),
+          ),
+          SettingsSwitchRow(
+            title: 'Match phone',
+            icon: Icons.brightness_auto_rounded,
+            detail: 'Use Linen in light mode and Midnight in dark mode',
+            value: settings.followSystemTheme,
+            onChanged: settings.setFollowSystemTheme,
           ),
         ],
       ),
@@ -610,6 +722,25 @@ class SettingsGroupPage extends StatelessWidget {
       const SettingsFooter(
         'A small tap when you press keys, switch tabs and scrub.',
       ),
+      const SizedBox(height: 4),
+      SettingsCard(
+        children: [
+          SettingsSwitchRow(
+            title: 'Keep screen on for lyrics',
+            icon: Icons.lyrics_outlined,
+            detail: 'Hold the screen awake while lyrics play',
+            value: settings.keepScreenOnLyrics,
+            onChanged: settings.setKeepScreenOnLyrics,
+          ),
+          SettingsSwitchRow(
+            title: 'Resume on headphones',
+            icon: Icons.headphones_rounded,
+            detail: 'Continue a paused song when headphones connect',
+            value: settings.resumeOnHeadphones,
+            onChanged: settings.setResumeOnHeadphones,
+          ),
+        ],
+      ),
       const SettingsCaption('SOUND'),
       SettingsCard(
         children: [
@@ -623,6 +754,30 @@ class SettingsGroupPage extends StatelessWidget {
             ],
             selected: StreamQuality.normalise(settings.audioQuality),
             onChanged: settings.setAudioQuality,
+          ),
+          SettingsRow(
+            title: 'Mobile data quality',
+            icon: Icons.signal_cellular_alt_rounded,
+            detail: 'Used on cellular instead of Wi-Fi',
+            value: _mobileQualitySummary(settings.mobileAudioQuality),
+            onTap: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => SettingsChoicePage<String>(
+                  title: 'Mobile data quality',
+                  options: const [
+                    (StreamQuality.low, 'Low (about 64 kbps)'),
+                    (StreamQuality.standard, 'Standard (about 128 kbps)'),
+                    (StreamQuality.high, 'High (best available)'),
+                  ],
+                  selected: () =>
+                      StreamQuality.normalise(settings.mobileAudioQuality),
+                  onChosen: settings.setMobileAudioQuality,
+                  footer:
+                      'Lower cellular quality saves data on the road without '
+                      'changing how music plays on Wi-Fi.',
+                ),
+              ),
+            ),
           ),
         ],
       ),
@@ -671,6 +826,7 @@ class SettingsGroupPage extends StatelessWidget {
             title: 'Sleep timer length',
             icon: Icons.bedtime_outlined,
             options: [
+              (SleepTimerRules.endOfSong, 'End'),
               for (final m in SleepTimerRules.choices)
                 (m, SleepTimerRules.shortLabel(m)),
             ],
@@ -839,8 +995,9 @@ class SettingsGroupPage extends StatelessWidget {
           SettingsRow(
             title: 'Cached music',
             icon: Icons.pie_chart_rounded,
-            detail:
-                '${_formatBytes(settings.streamCacheSizeBytes)} of ${_budgetLabel(settings.cacheBudgetMB)}',
+            detail: settings.cacheBudgetMB < 0
+                ? '${_formatBytes(settings.streamCacheSizeBytes)} · caching off'
+                : '${_formatBytes(settings.streamCacheSizeBytes)} of ${_budgetLabel(settings.cacheBudgetMB)}',
             trailing: FlatTextButton(
               label: 'Clear',
               color: context.kuro.danger,
@@ -856,12 +1013,16 @@ class SettingsGroupPage extends StatelessWidget {
                 builder: (_) => SettingsChoicePage<int>(
                   title: 'Cache limit',
                   options: const [
+                    (-1, 'Off'),
                     (500, '500 MB'),
                     (1024, '1.0 GB'),
                     (2048, '2.0 GB'),
                   ],
                   selected: () => settings.cacheBudgetMB,
                   onChosen: settings.setCacheBudgetMB,
+                  footer:
+                      'Off stops KURO from saving streamed songs to the cache. '
+                      'Songs you explicitly download still save as normal.',
                 ),
               ),
             ),
@@ -997,12 +1158,34 @@ class SettingsGroupPage extends StatelessWidget {
       const SettingsCaption('PRIVACY'),
       SettingsCard(
         children: [
+          SettingsSwitchRow(
+            title: 'Pause listening history',
+            icon: Icons.pause_circle_outline_rounded,
+            detail:
+                'Stop recording plays in Recently played, Wrapped and picks',
+            value: settings.pauseListeningHistory,
+            onChanged: settings.setPauseListeningHistory,
+          ),
           SettingsRow(
             title: 'Clear listening history',
             icon: Icons.history_rounded,
             detail: 'Recently played and what your picks are made from',
             chevron: false,
             onTap: () => _confirmClearHistory(context),
+          ),
+          SettingsSwitchRow(
+            title: 'Save search history',
+            icon: Icons.manage_search_rounded,
+            detail: 'Remember what you searched for on the Search tab',
+            value: settings.saveSearchHistory,
+            onChanged: settings.setSaveSearchHistory,
+          ),
+          SettingsRow(
+            title: 'Clear search history',
+            icon: Icons.search_off_rounded,
+            detail: 'Forget saved search queries',
+            chevron: false,
+            onTap: () => _confirmClearSearches(context, settings),
           ),
         ],
       ),
@@ -1082,14 +1265,40 @@ class SettingsGroupPage extends StatelessWidget {
     }
   }
 
-  static String _budgetLabel(int mb) => switch (mb) {
-    1024 => '1.0 GB',
-    2048 => '2.0 GB',
-    5120 => '5.0 GB',
-    10240 => '10 GB',
-    20480 => '20 GB',
-    _ => '$mb MB',
-  };
+  Future<void> _confirmClearSearches(
+    BuildContext context,
+    SettingsProvider settings,
+  ) async {
+    final sure = await _askSure(
+      context,
+      title: 'Clear search history?',
+      body: 'Recent searches on the Search tab will be removed.',
+    );
+    if (!sure) return;
+    await settings.clearSearchHistory();
+    if (context.mounted) {
+      LiquidGlassToast.show(context, message: 'Search history cleared');
+    }
+  }
+
+  static String _mobileQualitySummary(String quality) =>
+      switch (StreamQuality.normalise(quality)) {
+        StreamQuality.low => '64 kbps',
+        StreamQuality.standard => '128 kbps',
+        _ => 'Best',
+      };
+
+  static String _budgetLabel(int mb) {
+    if (mb < 0) return 'Off';
+    return switch (mb) {
+      1024 => '1.0 GB',
+      2048 => '2.0 GB',
+      5120 => '5.0 GB',
+      10240 => '10 GB',
+      20480 => '20 GB',
+      _ => '$mb MB',
+    };
+  }
 
   static String _formatBytes(int bytes) {
     if (bytes <= 0) return '0 MB';
@@ -1111,7 +1320,7 @@ class _ThemeCards extends StatelessWidget {
     return Row(
       children: List.generate(SettingsProvider.themeModes.length, (index) {
         final mode = SettingsProvider.themeModes[index];
-        final isSelected = settings.themeModeIndex == index;
+        final isSelected = settings.effectiveThemeModeIndex == index;
         final onPreview = mode.isLight
             ? const Color(0xFF1A1918)
             : const Color(0xFFFFFFFF);
@@ -1218,15 +1427,15 @@ class _AccentColors extends StatelessWidget {
                         color: entry.value.primary,
                         shape: BoxShape.circle,
                         border: Border.all(
-                          color: settings.accentColorIndex == entry.key
+                          color: settings.effectiveAccentColorIndex == entry.key
                               ? kuro.ink
                               : kuro.divider,
-                          width: settings.accentColorIndex == entry.key
+                          width: settings.effectiveAccentColorIndex == entry.key
                               ? 2.5
                               : 0.8,
                         ),
                       ),
-                      child: settings.accentColorIndex == entry.key
+                      child: settings.effectiveAccentColorIndex == entry.key
                           ? Center(
                               child: Icon(
                                 Icons.check,

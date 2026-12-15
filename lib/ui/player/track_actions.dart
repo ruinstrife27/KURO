@@ -64,7 +64,9 @@ Future<void> showCustomSleepTimerSheet(
   BuildContext context,
   PlayerProvider player,
 ) {
-  var minutes = player.sleepDefaultMinutes;
+  var minutes = player.sleepDefaultMinutes == SleepTimerRules.endOfSong
+      ? SleepTimerRules.defaultMinutes
+      : SleepTimerRules.clampMinutes(player.sleepDefaultMinutes);
   return showGlassSheet<void>(
     context,
     title: 'Custom time',
@@ -145,6 +147,7 @@ Future<void> showSleepTimerSheet(BuildContext context, PlayerProvider player) {
     builder: (ctx) {
       final kuro = ctx.kuro;
       final remaining = player.sleepTimerRemaining;
+      final stoppingAtSongEnd = player.stopAtEndOfSong;
       return Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -152,7 +155,9 @@ Future<void> showSleepTimerSheet(BuildContext context, PlayerProvider player) {
           Padding(
             padding: const EdgeInsets.fromLTRB(4, 0, 4, 16),
             child: Text(
-              remaining == null
+              stoppingAtSongEnd
+                  ? 'Stops when this song ends. Choose a time to change it.'
+                  : remaining == null
                   ? 'Playback stops by itself after the time you choose.'
                   : 'Stops in ${remaining.inMinutes + 1} min. Choose another time to change it.',
               style: TextStyle(
@@ -209,19 +214,19 @@ Future<void> showSleepTimerSheet(BuildContext context, PlayerProvider player) {
               if (context.mounted) showCustomSleepTimerSheet(context, player);
             },
           ),
-          if (player.duration > player.position) ...[
+          if (player.currentSong != null ||
+              player.duration > player.position) ...[
             const SizedBox(height: 8),
             GlassButton(
               label: 'When this song ends',
               icon: Icons.music_note_rounded,
+              primary:
+                  stoppingAtSongEnd ||
+                  (remaining == null &&
+                      player.sleepDefaultMinutes == SleepTimerRules.endOfSong),
               expand: true,
               onTap: () {
-                // One second past the end, so the timer stops it rather than the next song starting.
-                player.setSleepTimer(
-                  player.duration -
-                      player.position +
-                      const Duration(seconds: 1),
-                );
+                player.setStopAtEndOfSong(true);
                 Navigator.pop(ctx);
                 if (context.mounted) {
                   LiquidGlassToast.show(
@@ -234,7 +239,7 @@ Future<void> showSleepTimerSheet(BuildContext context, PlayerProvider player) {
               },
             ),
           ],
-          if (remaining != null) ...[
+          if (remaining != null || stoppingAtSongEnd) ...[
             const SizedBox(height: 12),
             GlassButton(
               label: 'Turn off timer',

@@ -432,8 +432,9 @@ void main() {
       await tester.tap(find.text('Download over Wi-Fi only'));
       await tester.pump(const Duration(milliseconds: 400));
       expect(settings.wifiOnlyDownloads, isFalse, reason: 'it starts on');
-      // The Wi-Fi switch, "Only while charging" and "Keep favourites offline".
-      expect(find.byType(KuroSwitch), findsNWidgets(3));
+      // Download switches (Wi-Fi, charging, favourites) + Privacy switches
+      // (Pause listening history, Save search history).
+      expect(find.byType(KuroSwitch), findsNWidgets(5));
     });
 
     testWidgets('storage: the favourites switch is off, flips, and is saved', (

@@ -441,6 +441,8 @@ class WrappedHomeContourPainter extends CustomPainter {
     required this.colorB,
     required this.colorC,
     this.isScreenBackdrop = false,
+    this.screenCanvasColor,
+    this.isLight = false,
     this.phase = 0.0,
   });
 
@@ -448,13 +450,18 @@ class WrappedHomeContourPainter extends CustomPainter {
   final Color colorB;
   final Color colorC;
   final bool isScreenBackdrop;
+  final Color? screenCanvasColor;
+  final bool isLight;
   final double phase;
 
   @override
   void paint(Canvas canvas, Size size) {
     final rect = Offset.zero & size;
+    final canvasColor = isScreenBackdrop
+        ? (screenCanvasColor ?? const Color(0xFF0B0A0C))
+        : const Color(0xFF0B0A0C);
     if (!isScreenBackdrop) {
-      canvas.drawRect(rect, Paint()..color = const Color(0xFF0B0A0C));
+      canvas.drawRect(rect, Paint()..color = canvasColor);
     }
 
     final theta = phase * math.pi * 2;
@@ -471,7 +478,7 @@ class WrappedHomeContourPainter extends CustomPainter {
       const Color(0xFF2DD4BF),
       colorB,
       colorA,
-      const Color(0xFF0B0A0C),
+      canvasColor,
     ];
 
     final focals = isScreenBackdrop ? [topFocal] : [topFocal, botFocal];
@@ -486,15 +493,18 @@ class WrappedHomeContourPainter extends CustomPainter {
             : size.height * (0.10 + ring * 0.09 + 0.018 * wave);
         final c = palette[(ring - 1).clamp(0, palette.length - 1)];
         final alpha = isScreenBackdrop
-            ? (ring == 1 ? 0.17 : (0.14 - ring * 0.02 + 0.015 * wave))
-                .clamp(0.03, 0.24)
+            ? (isLight
+                ? (ring == 1 ? 0.09 : (0.075 - ring * 0.011 + 0.008 * wave))
+                    .clamp(0.018, 0.11)
+                : (ring == 1 ? 0.17 : (0.14 - ring * 0.02 + 0.015 * wave))
+                    .clamp(0.03, 0.24))
             : (ring == 1 ? 0.64 : (0.45 - ring * 0.06 + 0.03 * wave))
                 .clamp(0.10, 0.72);
         canvas.drawOval(
           Rect.fromCenter(center: focal, width: rx * 2, height: ry * 2),
           Paint()
             ..maskFilter = MaskFilter.blur(BlurStyle.normal, baseBlur)
-            ..color = c.withOpacity(alpha),
+            ..color = c.withValues(alpha: alpha),
         );
       }
     }
@@ -507,8 +517,8 @@ class WrappedHomeContourPainter extends CustomPainter {
             begin: Alignment.topCenter,
             end: Alignment.bottomCenter,
             colors: [
-              Colors.transparent,
-              const Color(0xFF0B0A0C).withOpacity(0.88),
+              canvasColor.withValues(alpha: 0.0),
+              canvasColor.withValues(alpha: isLight ? 0.94 : 0.88),
             ],
             stops: const [0.0, 0.58],
           ).createShader(rect),
@@ -550,6 +560,8 @@ class WrappedHomeContourPainter extends CustomPainter {
       old.colorB != colorB ||
       old.colorC != colorC ||
       old.isScreenBackdrop != isScreenBackdrop ||
+      old.screenCanvasColor != screenCanvasColor ||
+      old.isLight != isLight ||
       old.phase != phase;
 }
 

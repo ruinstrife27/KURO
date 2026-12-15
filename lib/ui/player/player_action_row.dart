@@ -80,7 +80,8 @@ class PlayerActionRow extends StatelessWidget {
                       label: 'Playback tools',
                       lit:
                           player.playbackSpeed != 1.0 ||
-                          player.sleepTimerRemaining != null,
+                          player.sleepTimerRemaining != null ||
+                          player.stopAtEndOfSong,
                       onTap: () => showPlaybackTools(context, player),
                     ),
                 ],
@@ -346,10 +347,12 @@ class _PlaybackTools extends StatelessWidget {
             const SizedBox(height: 12),
             _ToolRow(
               label: 'Sleep timer',
-              icon: timer == null
+              icon: timer == null && !player.stopAtEndOfSong
                   ? Icons.bedtime_outlined
                   : Icons.bedtime_rounded,
-              value: timer == null ? 'Off' : sleepLabel(timer),
+              value: player.stopAtEndOfSong
+                  ? 'Song end'
+                  : (timer == null ? 'Off' : sleepLabel(timer)),
               onTap: () {
                 Navigator.pop(context);
                 if (host.mounted) showSleepTimerSheet(host, player);

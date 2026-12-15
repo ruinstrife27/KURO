@@ -28,6 +28,9 @@ class UpdateWatch {
 
   final UpdateChecker _checker;
 
+  /// Underlying GitHub Releases checker so "What's new" shares test overrides.
+  UpdateChecker get checker => _checker;
+
   /// How long after the app opens the initial look runs, so the first frame
   /// settles smoothly before querying GitHub.
   static const delay = Duration(milliseconds: 2500);

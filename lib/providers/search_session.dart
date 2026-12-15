@@ -36,7 +36,9 @@ class SearchSession extends ChangeNotifier {
     StorageService? storage,
     this.suggestDelay = const Duration(milliseconds: 220),
   })  : _client = client,
-        _storage = storage ?? StorageService();
+        _storage = storage ?? StorageService() {
+    _storage.recentSearchesRevision.addListener(_onExternalClear);
+  }
 
   /// Searches kept, newest first.
   static const maxRecents = 5;
@@ -183,9 +185,17 @@ class SearchSession extends ChangeNotifier {
   }
 
   Future<void> _remember(String q) async {
+    if (!await _storage.getSaveSearchHistory()) return;
+    if (_disposed) return;
     _recents = List.unmodifiable(withRecent(_recents, q));
     _notify();
     await _storage.saveRecentSearches(_recents);
+  }
+
+  void _onExternalClear() {
+    if (_disposed) return;
+    _recents = const [];
+    _notify();
   }
 
   void _notify() {
@@ -195,6 +205,7 @@ class SearchSession extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    _storage.recentSearchesRevision.removeListener(_onExternalClear);
     _debounce?.cancel();
     super.dispose();
   }

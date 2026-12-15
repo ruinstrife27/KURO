@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 import 'kuro_colors.dart';
@@ -107,6 +108,20 @@ class AppTheme {
     isLight: true,
   );
 
+  /// System status & navigation bar style matching Midnight (light icons) or
+  /// Linen (dark icons).
+  static SystemUiOverlayStyle overlayStyleFor({
+    required bool isLight,
+    required Color surface,
+  }) => SystemUiOverlayStyle(
+    statusBarColor: Colors.transparent,
+    statusBarIconBrightness: isLight ? Brightness.dark : Brightness.light,
+    statusBarBrightness: isLight ? Brightness.light : Brightness.dark,
+    systemNavigationBarColor: surface,
+    systemNavigationBarIconBrightness:
+        isLight ? Brightness.dark : Brightness.light,
+  );
+
   static ThemeData createTheme({
     required Color background,
     required Color surface,
@@ -196,6 +211,7 @@ class AppTheme {
         backgroundColor: Colors.transparent,
         elevation: 0,
         centerTitle: false,
+        systemOverlayStyle: overlayStyleFor(isLight: isLight, surface: surface),
         titleTextStyle: f(
           TextStyle(
             color: effectiveTextPrimary,

@@ -12,6 +12,7 @@ import '../models/song_model.dart';
 import '../models/queue_result.dart';
 import '../models/similar_recommendation.dart';
 import 'alternate_version.dart';
+import 'network_kind.dart';
 import 'rate_aware_youtube_http_client.dart';
 import 'render_backend_service.dart';
 import 'storage_service.dart';
@@ -1127,9 +1128,15 @@ class MusicService {
     SolverPriority priority = SolverPriority.playback,
   }) => _direct(videoId, bypassCooldown: true, priority: priority);
 
-  /// The saved Stream quality: low, standard or high.
+  /// The saved Stream quality for the active connection (mobile data vs Wi-Fi).
   Future<String> _quality() async {
     try {
+      final kind = await NetworkType.current();
+      if (kind == NetworkKind.cellular) {
+        return StreamQuality.normalise(
+          await StorageService().getMobileAudioQuality(),
+        );
+      }
       return StreamQuality.normalise(await StorageService().getAudioQuality());
     } catch (_) {
       return StreamQuality.high;

@@ -10,6 +10,7 @@ import '../../models/song_model.dart';
 import '../../providers/library_provider.dart';
 import '../../providers/player_provider.dart';
 import '../../providers/settings_provider.dart';
+import '../../services/screen_wake.dart';
 import '../../theme/app_theme.dart';
 import '../../theme/color_palette.dart';
 import '../../theme/kuro_colors.dart';
@@ -157,6 +158,7 @@ class _PlayerScreenState extends State<PlayerScreen>
 
   @override
   void dispose() {
+    unawaited(ScreenWakeService.release(this));
     _idle?.cancel();
     _labelTimer?.cancel();
     _watchedOpen?.removeListener(_onOpenTick);
@@ -275,6 +277,9 @@ class _PlayerScreenState extends State<PlayerScreen>
     final open = _open.value >= 0.6;
     if (open && !_openSeen) _showLabel();
     _openSeen = open;
+    if (_open.value <= 0.05) {
+      unawaited(ScreenWakeService.update(this, keepOn: false));
+    }
   }
 
   /// Brings the controls back and, on the lyrics face, starts the wait again.
@@ -338,17 +343,26 @@ class _PlayerScreenState extends State<PlayerScreen>
     return Theme(
       data: theme,
       child: Builder(
-        builder: (context) => _page(context, settings?.playerLook),
+        builder: (context) => _page(
+          context,
+          settings?.playerLook,
+          keepScreenOnLyrics: settings?.keepScreenOnLyrics ?? true,
+        ),
       ),
     );
   }
 
-  Widget _page(BuildContext context, String? look) {
+  Widget _page(
+    BuildContext context,
+    String? look, {
+    required bool keepScreenOnLyrics,
+  }) {
     final player = context.watch<PlayerProvider>();
     final library = context.watch<LibraryProvider>();
     final song = player.currentSong;
 
     if (song == null) {
+      unawaited(ScreenWakeService.update(this, keepOn: false));
       return const Scaffold(
         backgroundColor: Colors.transparent,
         body: Center(child: Text('No song selected')),
@@ -373,6 +387,12 @@ class _PlayerScreenState extends State<PlayerScreen>
       });
     }
     final lyricsMode = _centerView == PlayerCenterView.lyrics;
+    final keepAwake =
+        lyricsMode &&
+        player.isPlaying &&
+        keepScreenOnLyrics &&
+        _open.value > 0.05;
+    unawaited(ScreenWakeService.update(this, keepOn: keepAwake));
     final folded = _centerView != PlayerCenterView.cover;
     // The sung line over the scrubber, and the next song under the controls,
     // on a page with room for them. They keep their room on every face (so

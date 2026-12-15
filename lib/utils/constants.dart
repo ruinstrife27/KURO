@@ -90,6 +90,15 @@ class AppConstants {
   static const String keySkippedUpdate = 'kuro_skipped_update';
   static const String keyPendingUpdate = 'kuro_pending_update';
   static const String keyLastSeenVersion = 'kuro_last_seen_version';
+  static const String keyCachedReleaseNotes = 'kuro_cached_release_notes';
+  static const String keyAutoUpdateCheck = 'kuro_auto_update_check';
+  static const String keyPauseListeningHistory =
+      'kuro_pause_listening_history';
+  static const String keyMobileAudioQuality = 'kuro_mobile_audio_quality';
+  static const String keySaveSearchHistory = 'kuro_save_search_history';
+  static const String keyFollowSystemTheme = 'kuro_follow_system_theme';
+  static const String keyKeepScreenOnLyrics = 'kuro_keep_screen_on_lyrics';
+  static const String keyResumeOnHeadphones = 'kuro_resume_on_headphones';
 
   // Optional Fallback Backend URL & Client Key (supplied at build time via --dart-define-from-file)
   static const String defaultRenderUrl =

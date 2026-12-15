@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart' show ValueListenable;
+import 'package:flutter/services.dart' show MethodChannel;
 import 'package:flutter/widgets.dart';
 
 // Ensure Flutter binding is initialized before any platform channel usage.
@@ -179,8 +180,37 @@ class PlayerProvider extends ChangeNotifier {
       ),
     );
     _initAudioStreams();
+    _initAudioDeviceEvents();
     _restoreFuture = _loadQueue(); // Load persisted queue on start
     Future.microtask(() => _loadPreferences());
+  }
+
+  static const MethodChannel _audioDevicesChannel = MethodChannel(
+    'com.music.kuro/audio_devices',
+  );
+  static PlayerProvider? _activeAudioDeviceOwner;
+
+  void _initAudioDeviceEvents() {
+    _activeAudioDeviceOwner = this;
+    _audioDevicesChannel.setMethodCallHandler((call) async {
+      final owner = _activeAudioDeviceOwner;
+      if (owner == null || owner._disposed) return;
+      if (call.method == 'headsetConnected') {
+        await owner.handleHeadsetConnected();
+      }
+    });
+  }
+
+  /// Resumes a paused track when wired or Bluetooth headphones connect and the
+  /// listener opted into [StorageService.getResumeOnHeadphones].
+  Future<void> handleHeadsetConnected() async {
+    if (_disposed || _isPlaying || _player.playing || _isLoading) return;
+    if (currentSong == null) return;
+    if (!await _storageService.getResumeOnHeadphones()) return;
+    if (_disposed || _isPlaying || _player.playing || currentSong == null) {
+      return;
+    }
+    await togglePlayPause();
   }
 
   late final Future<void> _restoreFuture;
@@ -486,6 +516,10 @@ class PlayerProvider extends ChangeNotifier {
   Timer? _sleepTimer;
   Duration? _sleepTimerRemaining;
   Duration? get sleepTimerRemaining => _sleepTimerRemaining;
+  bool _stopAtEndOfSong = false;
+
+  /// True while the sleep timer is set to pause when the playing song finishes.
+  bool get stopAtEndOfSong => _stopAtEndOfSong;
 
   // Error feedback
   String? _errorMessage;
@@ -698,7 +732,9 @@ class PlayerProvider extends ChangeNotifier {
   }
 
   Future<void> setSleepDefaultMinutes(int minutes) async {
-    _sleepDefaultMinutes = SleepTimerRules.clampMinutes(minutes);
+    _sleepDefaultMinutes = minutes == SleepTimerRules.endOfSong
+        ? SleepTimerRules.endOfSong
+        : SleepTimerRules.clampMinutes(minutes);
     notifyListeners();
     await _storageService.setSleepDefaultMinutes(_sleepDefaultMinutes);
   }
@@ -2323,6 +2359,21 @@ class PlayerProvider extends ChangeNotifier {
     _completionHandledFor = _playGeneration;
     DebugLogService().player('PlayerProvider', 'Track completed; moving on');
     _flushListening();
+    if (_stopAtEndOfSong) {
+      _stopAtEndOfSong = false;
+      _playGeneration++;
+      _completionHandledFor = -1;
+      _isPlaying = false;
+      _position = Duration.zero;
+      _lastTick = Duration.zero;
+      unawaited(_player.pause().catchError((Object _) {}));
+      unawaited(_player.seek(Duration.zero).catchError((Object _) {}));
+      if (_sleepVolume != 1) unawaited(_applyVolume(1));
+      if (_fadeVolume != 1) _setFadeVolume(1);
+      unawaited(flushPlaybackState());
+      notifyListeners();
+      return;
+    }
     if (_repeatMode == RepeatMode.one) {
       // Starting a new loop bumps play generation so crossing skipThreshold
       // increments play count once per full repeat.
@@ -2900,7 +2951,9 @@ class PlayerProvider extends ChangeNotifier {
   /// another. A song loading, or one fading in, is left alone.
   void _fadeOutTick(Duration pos) {
     if (_songFadeSeconds <= 0 || _isLoading || _fadeInTimer != null) return;
-    final followed = _repeatMode == RepeatMode.one || _peekNextIndex() != null;
+    final followed =
+        !_stopAtEndOfSong &&
+        (_repeatMode == RepeatMode.one || _peekNextIndex() != null);
     if (!followed || _duration <= Duration.zero) {
       if (_fadeVolume != 1) _setFadeVolume(1);
       return;
@@ -2930,12 +2983,27 @@ class PlayerProvider extends ChangeNotifier {
     });
   }
 
+  /// Pauses playback cleanly as soon as the current song finishes, regardless
+  /// of seeks, pauses, or repeat-one mode.
+  void setStopAtEndOfSong(bool enabled) {
+    if (enabled) {
+      _sleepTimer?.cancel();
+      _sleepTimer = null;
+      _sleepTimerRemaining = null;
+      if (_sleepVolume != 1) unawaited(_applyVolume(1));
+    }
+    if (_stopAtEndOfSong == enabled) return;
+    _stopAtEndOfSong = enabled;
+    notifyListeners();
+  }
+
   /// Stops playback after [duration] (or cancels the timer when null). With
   /// [fadeOut] the volume comes down over the last
   /// [SleepTimerRules.fadeSeconds] and is back to full once playback has
   /// stopped, so the next song does not start silent.
   void setSleepTimer(Duration? duration, {bool fadeOut = false}) {
     _sleepTimer?.cancel();
+    _stopAtEndOfSong = false;
     if (_sleepVolume != 1) unawaited(_applyVolume(1));
     if (duration == null) {
       _sleepTimerRemaining = null;
@@ -2990,6 +3058,10 @@ class PlayerProvider extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    if (identical(_activeAudioDeviceOwner, this)) {
+      _activeAudioDeviceOwner = null;
+      _audioDevicesChannel.setMethodCallHandler(null);
+    }
     _persistQueued = false;
     _preloader.dispose();
     _cancelRadio();

@@ -59,6 +59,10 @@ class StorageService {
   final Set<String> _knownLocalCacheIds = {};
   bool _cacheIndexed = false;
 
+  /// Bumped whenever recent searches are wiped from Settings so a live Search
+  /// tab drops its in-memory copy immediately.
+  final ValueNotifier<int> recentSearchesRevision = ValueNotifier<int>(0);
+
   /// Whether [songId] is known from disk cache / downloads without extra I/O.
   bool hasKnownCachedAudio(String songId) =>
       _knownLocalCacheIds.contains(songId);
@@ -1180,6 +1184,8 @@ class StorageService {
     // One save at a time: this is a courtesy for later, and must never take
     // the connection from the songs being played now.
     if (_cachingTracks.isNotEmpty) return;
+    // Caching turned off in Settings ("Cache limit: Off").
+    if (await getCacheBudgetMB() < 0) return;
     // Saving a streamed song downloads it again: not on mobile data when the
     // listener asked for Wi-Fi only.
     if (!await downloadsAllowedNow()) return;
@@ -2254,6 +2260,113 @@ class StorageService {
   Future<void> saveLastSeenVersion(String version) async {
     final p = await prefs;
     await p.setString(AppConstants.keyLastSeenVersion, version);
+  }
+
+  /// Cached release notes for a specific version so "What's new" in Settings
+  /// can re-open even when offline.
+  Future<String?> loadCachedReleaseNotes(String version) async {
+    final p = await prefs;
+    final raw = p.getString(AppConstants.keyCachedReleaseNotes);
+    if (raw == null || raw.isEmpty) return null;
+    try {
+      final map = jsonDecode(raw) as Map<String, dynamic>;
+      if (map['version'] == version) {
+        final notes = (map['notes'] ?? '').toString().trim();
+        return notes.isEmpty ? null : notes;
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  Future<void> saveCachedReleaseNotes({
+    required String version,
+    required String notes,
+  }) async {
+    final p = await prefs;
+    await p.setString(
+      AppConstants.keyCachedReleaseNotes,
+      jsonEncode({'version': version, 'notes': notes}),
+    );
+  }
+
+  Future<bool> getAutoUpdateCheck() async {
+    final p = await prefs;
+    return p.getBool(AppConstants.keyAutoUpdateCheck) ?? true;
+  }
+
+  Future<void> setAutoUpdateCheck(bool enabled) async {
+    final p = await prefs;
+    await p.setBool(AppConstants.keyAutoUpdateCheck, enabled);
+  }
+
+  Future<bool> getPauseListeningHistory() async {
+    final p = await prefs;
+    return p.getBool(AppConstants.keyPauseListeningHistory) ?? false;
+  }
+
+  Future<void> setPauseListeningHistory(bool paused) async {
+    final p = await prefs;
+    await p.setBool(AppConstants.keyPauseListeningHistory, paused);
+  }
+
+  Future<String> getMobileAudioQuality() async {
+    final p = await prefs;
+    return StreamQuality.normalise(
+      p.getString(AppConstants.keyMobileAudioQuality) ?? StreamQuality.standard,
+    );
+  }
+
+  Future<void> setMobileAudioQuality(String quality) async {
+    final p = await prefs;
+    await p.setString(
+      AppConstants.keyMobileAudioQuality,
+      StreamQuality.normalise(quality),
+    );
+  }
+
+  Future<bool> getSaveSearchHistory() async {
+    final p = await prefs;
+    return p.getBool(AppConstants.keySaveSearchHistory) ?? true;
+  }
+
+  Future<void> setSaveSearchHistory(bool enabled) async {
+    final p = await prefs;
+    await p.setBool(AppConstants.keySaveSearchHistory, enabled);
+  }
+
+  Future<void> clearRecentSearches() async {
+    await saveRecentSearches(const []);
+    recentSearchesRevision.value++;
+  }
+
+  Future<bool> getFollowSystemTheme() async {
+    final p = await prefs;
+    return p.getBool(AppConstants.keyFollowSystemTheme) ?? false;
+  }
+
+  Future<void> setFollowSystemTheme(bool enabled) async {
+    final p = await prefs;
+    await p.setBool(AppConstants.keyFollowSystemTheme, enabled);
+  }
+
+  Future<bool> getKeepScreenOnLyrics() async {
+    final p = await prefs;
+    return p.getBool(AppConstants.keyKeepScreenOnLyrics) ?? true;
+  }
+
+  Future<void> setKeepScreenOnLyrics(bool enabled) async {
+    final p = await prefs;
+    await p.setBool(AppConstants.keyKeepScreenOnLyrics, enabled);
+  }
+
+  Future<bool> getResumeOnHeadphones() async {
+    final p = await prefs;
+    return p.getBool(AppConstants.keyResumeOnHeadphones) ?? false;
+  }
+
+  Future<void> setResumeOnHeadphones(bool enabled) async {
+    final p = await prefs;
+    await p.setBool(AppConstants.keyResumeOnHeadphones, enabled);
   }
 
   /// Cached artist portraits (by primary artist key), bounded to [maxArtistIds].

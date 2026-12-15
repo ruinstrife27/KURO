@@ -106,6 +106,13 @@ class LibraryBackup {
     AppConstants.keyEqualizerPreset,
     AppConstants.keyEqualizerBands,
     AppConstants.keyLibraryView,
+    AppConstants.keyAutoUpdateCheck,
+    AppConstants.keyPauseListeningHistory,
+    AppConstants.keyMobileAudioQuality,
+    AppConstants.keySaveSearchHistory,
+    AppConstants.keyFollowSystemTheme,
+    AppConstants.keyKeepScreenOnLyrics,
+    AppConstants.keyResumeOnHeadphones,
   ];
 
   static final Set<String> _allowed = {...libraryKeys, ...settingKeys};

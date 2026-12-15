@@ -19,6 +19,7 @@ import '../profile/wrapped_story_screen.dart';
 import '../settings/update_sheet.dart';
 import '../settings/whats_new_sheet.dart';
 import '../player/download_all.dart';
+import '../../theme/app_theme.dart';
 import '../../theme/kuro_colors.dart';
 import '../../theme/kuro_motion.dart';
 import '../../services/frame_jank_logger.dart';
@@ -130,10 +131,7 @@ class _MainScaffoldState extends State<MainScaffold>
     // in, once an app run, and never while offline.
     final connectivity = context.read<ConnectivityProvider?>();
     UpdateWatch.shared.found.addListener(_updateFound);
-    UpdateWatch.shared.start(
-      current: kuroVersion,
-      isOffline: () => connectivity?.isOffline ?? false,
-    );
+    unawaited(_maybeStartUpdateWatch(connectivity));
     OfflinePlaylistSync.lowSpace.addListener(_lowSpaceChanged);
     _removedForLimit = OfflinePlaylistSync.shared?.removedForLimit.listen((n) {
       if (!mounted ||
@@ -149,6 +147,28 @@ class _MainScaffoldState extends State<MainScaffold>
         icon: Icons.delete_sweep_rounded,
       );
     });
+  }
+
+  Future<void> _maybeStartUpdateWatch(
+    ConnectivityProvider? connectivity,
+  ) async {
+    if (!await StorageService().getAutoUpdateCheck()) return;
+    if (!mounted) return;
+    UpdateWatch.shared.start(
+      current: kuroVersion,
+      isOffline: () => connectivity?.isOffline ?? false,
+    );
+  }
+
+  Future<void> _maybeResumeUpdateWatch(
+    ConnectivityProvider? connectivity,
+  ) async {
+    if (!await StorageService().getAutoUpdateCheck()) return;
+    if (!mounted) return;
+    await UpdateWatch.shared.checkIfDue(
+      current: kuroVersion,
+      isOffline: () => connectivity?.isOffline ?? false,
+    );
   }
 
   void _openWrappedYear(int year) {
@@ -253,12 +273,7 @@ class _MainScaffoldState extends State<MainScaffold>
     if (state == AppLifecycleState.resumed) {
       unawaited(OfflinePlaylistSync.shared?.sync());
       final connectivity = context.read<ConnectivityProvider?>();
-      unawaited(
-        UpdateWatch.shared.checkIfDue(
-          current: kuroVersion,
-          isOffline: () => connectivity?.isOffline ?? false,
-        ),
-      );
+      unawaited(_maybeResumeUpdateWatch(connectivity));
     } else if (state == AppLifecycleState.inactive ||
         state == AppLifecycleState.paused ||
         state == AppLifecycleState.detached) {
@@ -381,43 +396,50 @@ class _MainScaffoldState extends State<MainScaffold>
       });
     }
 
-    return PlaybackFeedback(
-      child: PopScope(
-        canPop: false,
-        onPopInvokedWithResult: (didPop, result) {
-          if (!didPop) _onBack();
-        },
-        child: Scaffold(
-          backgroundColor: context.kuro.background,
-          body: NotificationListener<ScrollNotification>(
-            onNotification: _onScroll,
-            child: Stack(
-              children: [
-                FadeTransition(
-                  opacity: _tabFade,
-                  child: IndexedStack(
-                    index: _currentIndex,
-                    sizing: StackFit.expand,
-                    children: [
-                      for (var i = 0; i < _builders.length; i++) _tab(i),
-                    ],
-                  ),
-                ),
-                Positioned(
-                  left: 0,
-                  right: 0,
-                  bottom: 0,
-                  child: Padding(
-                    padding: EdgeInsets.only(bottom: bottomInset + 12),
-                    child: KuroDock(
-                      currentIndex: _currentIndex,
-                      onTabSelected: _selectTab,
-                      fold: _fold,
-                      onUnfold: _unfold,
+    final isLight = Theme.of(context).brightness == Brightness.light;
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: AppTheme.overlayStyleFor(
+        isLight: isLight,
+        surface: context.kuro.surface,
+      ),
+      child: PlaybackFeedback(
+        child: PopScope(
+          canPop: false,
+          onPopInvokedWithResult: (didPop, result) {
+            if (!didPop) _onBack();
+          },
+          child: Scaffold(
+            backgroundColor: context.kuro.background,
+            body: NotificationListener<ScrollNotification>(
+              onNotification: _onScroll,
+              child: Stack(
+                children: [
+                  FadeTransition(
+                    opacity: _tabFade,
+                    child: IndexedStack(
+                      index: _currentIndex,
+                      sizing: StackFit.expand,
+                      children: [
+                        for (var i = 0; i < _builders.length; i++) _tab(i),
+                      ],
                     ),
                   ),
-                ),
-              ],
+                  Positioned(
+                    left: 0,
+                    right: 0,
+                    bottom: 0,
+                    child: Padding(
+                      padding: EdgeInsets.only(bottom: bottomInset + 12),
+                      child: KuroDock(
+                        currentIndex: _currentIndex,
+                        onTabSelected: _selectTab,
+                        fold: _fold,
+                        onUnfold: _unfold,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
         ),

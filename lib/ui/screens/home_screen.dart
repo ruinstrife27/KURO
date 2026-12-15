@@ -18,6 +18,8 @@ import '../../providers/community_playlists_provider.dart';
 import '../../providers/connectivity_provider.dart';
 import '../../providers/home_feed_provider.dart';
 import '../../providers/library_provider.dart';
+import '../../providers/settings_provider.dart';
+import '../../services/storage_service.dart';
 import '../../theme/kuro_colors.dart';
 import '../home/artists_for_you_section.dart';
 import '../home/community_playlists_section.dart';
@@ -102,15 +104,20 @@ class _HomeScreenState extends State<HomeScreen>
     final artists = context.read<ArtistsForYouProvider>();
     final library = context.read<LibraryProvider>();
     final community = context.read<CommunityPlaylistsProvider>();
+    final autoUpdate = context.read<SettingsProvider?>()?.autoUpdateCheck;
     setState(() => _round++);
     final online = await connectivity.check();
     if (!online) return;
-    unawaited(
-      UpdateWatch.shared.refreshSilently(
-        current: kuroVersion,
-        isOffline: () => connectivity.isOffline,
-      ),
-    );
+    final allowUpdateCheck =
+        autoUpdate ?? await StorageService().getAutoUpdateCheck();
+    if (allowUpdateCheck) {
+      unawaited(
+        UpdateWatch.shared.refreshSilently(
+          current: kuroVersion,
+          isOffline: () => connectivity.isOffline,
+        ),
+      );
+    }
     await Future.wait([feed.load(), artists.refresh(library), community.refresh(library)]);
   }
 
@@ -159,6 +166,8 @@ class _HomeScreenState extends State<HomeScreen>
                       colorB: WrappedChapterPalette.homeHero.colorB,
                       colorC: WrappedChapterPalette.homeHero.colorC,
                       isScreenBackdrop: true,
+                      screenCanvasColor: context.kuro.background,
+                      isLight: palette.isLight,
                       phase: _wrappedBackdropMotion.value,
                     ),
                   ),

@@ -458,20 +458,33 @@ class PillChoice<T> extends StatelessWidget {
                             onChanged(option.$1);
                           },
                           child: Center(
-                            child: AnimatedDefaultTextStyle(
-                              duration: const Duration(milliseconds: 200),
-                              style: DefaultTextStyle.of(context).style.merge(
-                                TextStyle(
-                                  fontSize: 15,
-                                  fontWeight: option.$1 == selected
-                                      ? FontWeight.w800
-                                      : FontWeight.w600,
-                                  color: option.$1 == selected
-                                      ? kuro.background
-                                      : kuro.inkSecondary,
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 2,
+                              ),
+                              child: FittedBox(
+                                fit: BoxFit.scaleDown,
+                                child: AnimatedDefaultTextStyle(
+                                  duration: const Duration(milliseconds: 200),
+                                  style: DefaultTextStyle.of(context).style
+                                      .merge(
+                                        TextStyle(
+                                          fontSize: 15,
+                                          fontWeight: option.$1 == selected
+                                              ? FontWeight.w800
+                                              : FontWeight.w600,
+                                          color: option.$1 == selected
+                                              ? kuro.background
+                                              : kuro.inkSecondary,
+                                        ),
+                                      ),
+                                  child: Text(
+                                    option.$2,
+                                    maxLines: 1,
+                                    softWrap: false,
+                                  ),
                                 ),
                               ),
-                              child: Text(option.$2),
                             ),
                           ),
                         ),

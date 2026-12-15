@@ -91,11 +91,13 @@ class _OptionsBody extends StatelessWidget {
             const SizedBox(width: 8),
             Expanded(
               child: _QuickAction(
-                icon: timer == null
+                icon: timer == null && !player.stopAtEndOfSong
                     ? Icons.timer_outlined
                     : Icons.timer_rounded,
-                label: timer == null ? 'Sleep' : '${timer.inMinutes + 1} min',
-                active: timer != null,
+                label: player.stopAtEndOfSong
+                    ? 'Song end'
+                    : (timer == null ? 'Sleep' : '${timer.inMinutes + 1} min'),
+                active: timer != null || player.stopAtEndOfSong,
                 onTap: then(() => showSleepTimerSheet(host, player)),
               ),
             ),

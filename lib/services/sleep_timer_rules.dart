@@ -3,8 +3,14 @@
 class SleepTimerRules {
   const SleepTimerRules._();
 
-  /// The lengths offered as one tap, in minutes.
+  /// Sentinel default/choice meaning playback stops when the current song ends.
+  static const endOfSong = -1;
+
+  /// The lengths offered as one tap in the quick grid, in minutes.
   static const choices = [15, 30, 45, 60, 90, 120];
+
+  /// Choices offered for the default sleep timer in Settings.
+  static const defaultChoices = [endOfSong, ...choices];
 
   /// The length used when the listener has not chosen another.
   static const defaultMinutes = 30;
@@ -25,14 +31,16 @@ class SleepTimerRules {
 
   /// The saved default, or [defaultMinutes] when it is missing or out of range.
   static int sanitiseDefault(int? saved) {
+    if (saved == endOfSong) return endOfSong;
     if (saved == null || saved < minMinutes || saved > maxMinutes) {
       return defaultMinutes;
     }
     return saved;
   }
 
-  /// A length in words: "45 min", "1 h", "1 h 30 min".
+  /// A length in words: "End of song", "45 min", "1 h", "1 h 30 min".
   static String label(int minutes) {
+    if (minutes == endOfSong) return 'End of song';
     final h = minutes ~/ 60;
     final m = minutes % 60;
     if (h == 0) return '$m min';
@@ -40,8 +48,9 @@ class SleepTimerRules {
     return '$h h $m min';
   }
 
-  /// A short form for a button: "45m", "1h", "1h 30m".
+  /// A short form for a button: "Song end", "45m", "1h", "1h 30m".
   static String shortLabel(int minutes) {
+    if (minutes == endOfSong) return 'Song end';
     final h = minutes ~/ 60;
     final m = minutes % 60;
     if (h == 0) return '${m}m';

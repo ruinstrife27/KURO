@@ -1,3 +1,4 @@
+import 'dart:ui' show PlatformDispatcher;
 import 'package:flutter/material.dart';
 import '../services/music_service.dart';
 import '../services/offline_playlist_sync.dart';
@@ -36,7 +37,7 @@ class AccentColorOption {
   });
 }
 
-class SettingsProvider extends ChangeNotifier {
+class SettingsProvider extends ChangeNotifier with WidgetsBindingObserver {
   final StorageService _storage = StorageService();
 
   static const List<ThemeModeOption> themeModes = [
@@ -209,6 +210,15 @@ class SettingsProvider extends ChangeNotifier {
   bool _smartRadioEnabled = true;
   bool _radioOfficialOnly = true;
   bool _dynamicRecommendationsEnabled = true;
+  bool _pauseListeningHistory = false;
+  String _mobileAudioQuality = StreamQuality.standard;
+  bool _saveSearchHistory = true;
+  bool _followSystemTheme = false;
+  bool _keepScreenOnLyrics = true;
+  bool _resumeOnHeadphones = false;
+  bool _autoUpdateCheck = true;
+  Brightness _platformBrightness = Brightness.dark;
+  bool _observingBinding = false;
 
   int get themeModeIndex => _themeModeIndex;
   int get accentColorIndex => _accentColorIndex;
@@ -262,26 +272,75 @@ class SettingsProvider extends ChangeNotifier {
   bool get smartRadioEnabled => _smartRadioEnabled;
   bool get radioOfficialOnly => _radioOfficialOnly;
   bool get dynamicRecommendationsEnabled => _dynamicRecommendationsEnabled;
+  bool get pauseListeningHistory => _pauseListeningHistory;
+  String get mobileAudioQuality => _mobileAudioQuality;
+  bool get saveSearchHistory => _saveSearchHistory;
+  bool get followSystemTheme => _followSystemTheme;
+  bool get keepScreenOnLyrics => _keepScreenOnLyrics;
+  bool get resumeOnHeadphones => _resumeOnHeadphones;
+  bool get autoUpdateCheck => _autoUpdateCheck;
 
-  ThemeModeOption get currentThemeMode =>
-      themeModes[_themeModeIndex.clamp(0, themeModes.length - 1)];
+  int get effectiveThemeModeIndex => _followSystemTheme
+      ? (_platformBrightness == Brightness.light ? 1 : 0)
+      : _themeModeIndex.clamp(0, themeModes.length - 1);
+
+  ThemeModeOption get currentThemeMode => themeModes[effectiveThemeModeIndex];
 
   bool get isLightMode => currentThemeMode.isLight;
 
+  int get effectiveAccentColorIndex {
+    final clamped = _accentColorIndex.clamp(0, accentColors.length - 1);
+    if (_followSystemTheme && !isLightMode && clamped >= darkAccentCount) {
+      return 0;
+    }
+    return clamped;
+  }
+
   AccentColorOption get currentAccentColor =>
-      accentColors[_accentColorIndex.clamp(0, accentColors.length - 1)];
+      accentColors[effectiveAccentColorIndex];
 
   late final Future<void> whenReady;
 
   SettingsProvider() {
+    _attachBindingObserver();
     whenReady = _loadSettings();
+  }
+
+  void _attachBindingObserver() {
+    try {
+      final binding = WidgetsBinding.instance;
+      _platformBrightness = binding.platformDispatcher.platformBrightness;
+      binding.addObserver(this);
+      _observingBinding = true;
+    } catch (_) {
+      _platformBrightness = PlatformDispatcher.instance.platformBrightness;
+    }
+  }
+
+  @override
+  void didChangePlatformBrightness() {
+    final next = WidgetsBinding.instance.platformDispatcher.platformBrightness;
+    if (next == _platformBrightness) return;
+    _platformBrightness = next;
+    if (_followSystemTheme) notifyListeners();
+  }
+
+  @visibleForTesting
+  void debugSetPlatformBrightness(Brightness brightness) {
+    if (_platformBrightness == brightness) return;
+    _platformBrightness = brightness;
+    if (_followSystemTheme) notifyListeners();
   }
 
   Future<void> _loadSettings() async {
     final savedIndex = await _storage.getThemeModeIndex();
     _themeModeIndex = savedIndex.clamp(0, themeModes.length - 1);
+    _followSystemTheme = await _storage.getFollowSystemTheme();
     _accentColorIndex = await _loadAccentIndex();
     _audioQuality = StreamQuality.normalise(await _storage.getAudioQuality());
+    _mobileAudioQuality = StreamQuality.normalise(
+      await _storage.getMobileAudioQuality(),
+    );
     _cacheBudgetMB = await _storage.getCacheBudgetMB();
     _smartRadioEnabled = await _storage.getSmartRadio();
     _radioOfficialOnly = await _storage.getRadioOfficialOnly();
@@ -301,6 +360,11 @@ class SettingsProvider extends ChangeNotifier {
     _chargingOnly = await _storage.getChargingOnly();
     _autoDownloadCount = await _storage.getAutoDownloadCount();
     _keepFavorites = await _storage.getKeepFavorites();
+    _pauseListeningHistory = await _storage.getPauseListeningHistory();
+    _saveSearchHistory = await _storage.getSaveSearchHistory();
+    _keepScreenOnLyrics = await _storage.getKeepScreenOnLyrics();
+    _resumeOnHeadphones = await _storage.getResumeOnHeadphones();
+    _autoUpdateCheck = await _storage.getAutoUpdateCheck();
     await refreshCacheSize();
     notifyListeners();
   }
@@ -428,6 +492,8 @@ class SettingsProvider extends ChangeNotifier {
 
   Future<void> setThemeMode(int index) async {
     _themeModeIndex = index.clamp(0, themeModes.length - 1);
+    final clearFollow = _followSystemTheme;
+    _followSystemTheme = false;
     var saveAccent = false;
     if (!_themeModesIsLight(_themeModeIndex) &&
         _accentColorIndex >= darkAccentCount) {
@@ -435,8 +501,20 @@ class SettingsProvider extends ChangeNotifier {
       saveAccent = true;
     }
     notifyListeners();
+    if (clearFollow) await _storage.setFollowSystemTheme(false);
     if (saveAccent) await _storage.setAccentColorName(accentColors[0].name);
     await _storage.setThemeModeIndex(_themeModeIndex);
+  }
+
+  Future<void> setFollowSystemTheme(bool enabled) async {
+    if (_followSystemTheme == enabled) return;
+    _followSystemTheme = enabled;
+    if (_observingBinding) {
+      _platformBrightness =
+          WidgetsBinding.instance.platformDispatcher.platformBrightness;
+    }
+    notifyListeners();
+    await _storage.setFollowSystemTheme(enabled);
   }
 
   bool _themeModesIsLight(int index) => themeModes[index].isLight;
@@ -453,6 +531,47 @@ class SettingsProvider extends ChangeNotifier {
     await _storage.setAudioQuality(_audioQuality);
     // Addresses kept for reuse were chosen for the old quality.
     MusicService().forgetStreams();
+  }
+
+  Future<void> setMobileAudioQuality(String quality) async {
+    _mobileAudioQuality = StreamQuality.normalise(quality);
+    notifyListeners();
+    await _storage.setMobileAudioQuality(_mobileAudioQuality);
+    MusicService().forgetStreams();
+  }
+
+  Future<void> setPauseListeningHistory(bool paused) async {
+    _pauseListeningHistory = paused;
+    notifyListeners();
+    await _storage.setPauseListeningHistory(paused);
+  }
+
+  Future<void> setSaveSearchHistory(bool enabled) async {
+    _saveSearchHistory = enabled;
+    notifyListeners();
+    await _storage.setSaveSearchHistory(enabled);
+  }
+
+  Future<void> clearSearchHistory() async {
+    await _storage.clearRecentSearches();
+  }
+
+  Future<void> setKeepScreenOnLyrics(bool enabled) async {
+    _keepScreenOnLyrics = enabled;
+    notifyListeners();
+    await _storage.setKeepScreenOnLyrics(enabled);
+  }
+
+  Future<void> setResumeOnHeadphones(bool enabled) async {
+    _resumeOnHeadphones = enabled;
+    notifyListeners();
+    await _storage.setResumeOnHeadphones(enabled);
+  }
+
+  Future<void> setAutoUpdateCheck(bool enabled) async {
+    _autoUpdateCheck = enabled;
+    notifyListeners();
+    await _storage.setAutoUpdateCheck(enabled);
   }
 
   Future<void> setSmartRadio(bool enabled) async {
@@ -484,6 +603,12 @@ class SettingsProvider extends ChangeNotifier {
 
   @override
   void dispose() {
+    if (_observingBinding) {
+      try {
+        WidgetsBinding.instance.removeObserver(this);
+      } catch (_) {}
+      _observingBinding = false;
+    }
     _disposed = true;
     super.dispose();
   }

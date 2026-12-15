@@ -630,6 +630,7 @@ class LibraryProvider extends ChangeNotifier {
   }
 
   Future<void> addToHistory(SongModel song, {String? queueLabel}) async {
+    if (await _storage.getPauseListeningHistory()) return;
     final enriched = _enrichSongMetadata(song);
     _historyMutatedDuringLoad = true;
     _history.removeWhere((s) => s.id == enriched.id);
@@ -721,6 +722,7 @@ class LibraryProvider extends ChangeNotifier {
     String? artist,
     String? queueLabel,
   }) async {
+    if (await _storage.getPauseListeningHistory()) return;
     _historyMutatedDuringLoad = true;
     final playlistLabel = _playlistTrackLabel(queueLabel, artist);
     _stats.recordListened(

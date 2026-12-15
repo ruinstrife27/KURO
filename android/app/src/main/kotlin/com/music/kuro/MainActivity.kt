@@ -68,6 +68,9 @@ class MainActivity : AudioServiceActivity() {
     // An APK downloaded inside KURO waiting for "Allow from this source" to be switched on.
     private var pendingInstallApkPath: String? = null
 
+    private var audioDevicesChannel: MethodChannel? = null
+    private var audioDeviceCallback: android.media.AudioDeviceCallback? = null
+
     private data class PendingJsCall(
         val script: String,
         val timeoutMs: Long,
@@ -233,9 +236,12 @@ class MainActivity : AudioServiceActivity() {
                     "modes" -> result.success(displayModes())
                     // Asks for a mode by id; 0 takes the request back.
                     "prefer" -> result.success(preferMode(call.argument<Int>("id") ?: 0))
+                    // Holds the screen awake while synced lyrics play in the foreground.
+                    "keepOn" -> result.success(keepScreenOn(call.argument<Boolean>("enabled") ?: false))
                     else -> result.notImplemented()
                 }
             }
+        attachAudioDeviceWatcher(flutterEngine)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "com.music.kuro/network")
             .setMethodCallHandler { call, result ->
                 when (call.method) {
@@ -407,6 +413,83 @@ class MainActivity : AudioServiceActivity() {
         } catch (_: Exception) {
             false
         }
+    }
+
+    private fun keepScreenOn(enabled: Boolean): Boolean = try {
+        if (enabled) {
+            window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        } else {
+            window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+        true
+    } catch (_: Exception) {
+        false
+    }
+
+    private fun isHeadsetSink(device: android.media.AudioDeviceInfo): Boolean {
+        if (!device.isSink) return false
+        val type = device.type
+        if (type == android.media.AudioDeviceInfo.TYPE_WIRED_HEADSET ||
+            type == android.media.AudioDeviceInfo.TYPE_WIRED_HEADPHONES ||
+            type == android.media.AudioDeviceInfo.TYPE_BLUETOOTH_A2DP
+        ) {
+            return true
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+            type == android.media.AudioDeviceInfo.TYPE_USB_HEADSET
+        ) {
+            return true
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+            (type == android.media.AudioDeviceInfo.TYPE_BLE_HEADSET ||
+                type == android.media.AudioDeviceInfo.TYPE_BLE_SPEAKER)
+        ) {
+            return true
+        }
+        return false
+    }
+
+    private fun attachAudioDeviceWatcher(flutterEngine: FlutterEngine) {
+        val channel = MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            "com.music.kuro/audio_devices",
+        )
+        audioDevicesChannel = channel
+        val audioManager = getSystemService(Context.AUDIO_SERVICE) as? android.media.AudioManager
+            ?: return
+        audioDeviceCallback?.let { existing ->
+            try {
+                audioManager.unregisterAudioDeviceCallback(existing)
+            } catch (_: Exception) {}
+        }
+        val knownSinkIds = audioManager
+            .getDevices(android.media.AudioManager.GET_DEVICES_OUTPUTS)
+            .filter { isHeadsetSink(it) }
+            .map { it.id }
+            .toMutableSet()
+        val callback = object : android.media.AudioDeviceCallback() {
+            override fun onAudioDevicesAdded(addedDevices: Array<out android.media.AudioDeviceInfo>) {
+                var newlyConnected = false
+                for (device in addedDevices) {
+                    if (isHeadsetSink(device) && knownSinkIds.add(device.id)) {
+                        newlyConnected = true
+                    }
+                }
+                if (newlyConnected) {
+                    mainHandler.post {
+                        audioDevicesChannel?.invokeMethod("headsetConnected", null)
+                    }
+                }
+            }
+
+            override fun onAudioDevicesRemoved(removedDevices: Array<out android.media.AudioDeviceInfo>) {
+                for (device in removedDevices) {
+                    knownSinkIds.remove(device.id)
+                }
+            }
+        }
+        audioDeviceCallback = callback
+        audioManager.registerAudioDeviceCallback(callback, mainHandler)
     }
 
     /// How the phone is connected: "wifi" (also wired), "cellular", or "none".
@@ -839,6 +922,14 @@ class MainActivity : AudioServiceActivity() {
     }
 
     override fun onDestroy() {
+        audioDeviceCallback?.let { callback ->
+            try {
+                (getSystemService(Context.AUDIO_SERVICE) as? android.media.AudioManager)
+                    ?.unregisterAudioDeviceCallback(callback)
+            } catch (_: Exception) {}
+        }
+        audioDeviceCallback = null
+        audioDevicesChannel = null
         teardownSandbox()
         drainPendingSandbox()
         resetJsWebView("Activity destroyed")
