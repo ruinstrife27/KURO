@@ -197,6 +197,84 @@ void main() {
         expect(combineSongs(const []), isEmpty);
       },
     );
+
+    test(
+      'combineSongs deduplicates different uploads of the same song while keeping live/remix or different artists',
+      () {
+        final fromSpotify = PlaylistModel(
+          id: 'sp_1',
+          title: 'Imported',
+          songs: [
+            SongModel(
+              id: 'yt_canonical_1',
+              title: 'Don’t Start Now',
+              artist: 'Dua Lipa',
+              thumbnailUrl: '',
+              duration: const Duration(seconds: 183),
+            ),
+            SongModel(
+              id: 'yt_queen_1',
+              title: 'Bohemian Rhapsody - Remastered 2011',
+              artist: 'Queen',
+              thumbnailUrl: '',
+              duration: const Duration(seconds: 355),
+            ),
+            SongModel(
+              id: 'yt_adele_1',
+              title: 'Hello',
+              artist: 'Adele',
+              thumbnailUrl: '',
+              duration: const Duration(seconds: 295),
+            ),
+          ],
+        );
+
+        final fromYoutube = PlaylistModel(
+          id: 'yt_1',
+          title: 'My YT Mix',
+          songs: [
+            // Different video ID (Official Music Video upload) of the same song -> skipped.
+            SongModel(
+              id: 'yt_mv_upload_9',
+              title: "Dua Lipa - Don't Start Now (Official Music Video)",
+              artist: 'Dua Lipa - Topic',
+              thumbnailUrl: '',
+              duration: const Duration(seconds: 192),
+            ),
+            // Plain upload of Bohemian Rhapsody -> skipped.
+            SongModel(
+              id: 'yt_queen_topic',
+              title: 'Bohemian Rhapsody (Official Audio)',
+              artist: 'Queen Official',
+              thumbnailUrl: '',
+              duration: const Duration(seconds: 354),
+            ),
+            // Live version is a distinct take -> kept!
+            SongModel(
+              id: 'yt_dua_live',
+              title: "Don't Start Now (Live in LA)",
+              artist: 'Dua Lipa',
+              thumbnailUrl: '',
+              duration: const Duration(seconds: 195),
+            ),
+            // Same title by a different artist -> kept!
+            SongModel(
+              id: 'yt_lionel_1',
+              title: 'Hello',
+              artist: 'Lionel Richie',
+              thumbnailUrl: '',
+              duration: const Duration(seconds: 251),
+            ),
+          ],
+        );
+
+        final merged = combineSongs([fromSpotify, fromYoutube]);
+        expect(
+          merged.map((s) => s.id).toList(),
+          ['yt_canonical_1', 'yt_queen_1', 'yt_adele_1', 'yt_dua_live', 'yt_lionel_1'],
+        );
+      },
+    );
   });
 
   group('the songs of a playlist', () {

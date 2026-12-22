@@ -113,9 +113,43 @@ void main() {
         'https://music.youtube.com/browse/FEmusic_home',
         'https://music.youtube.com/channel/notachannel',
         'ftp://music.youtube.com/watch?v=dQw4w9WgXcQ',
+        'https://open.spotify.com/track/3zOYmiNOuyDL0ClxJcEJ0T',
+        'https://open.spotify.com/playlist/tooShort',
+        'https://notspotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M',
+        'spotify:playlist:37i9dQZF1DXcBWIGoYBM5MEXTRA',
+        'https://spotify.link/',
       ]) {
         expect(MusicLink.find(text), isNull, reason: '$text');
       }
+    });
+
+    test('reads Spotify playlist URLs, URIs, and short share links', () {
+      const want = SpotifyPlaylistLink('37i9dQZF1DXcBWIGoYBM5M');
+      for (final text in [
+        'https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M?si=1234abcd',
+        'https://open.spotify.com/intl-en/playlist/37i9dQZF1DXcBWIGoYBM5M',
+        'https://open.spotify.com/embed/playlist/37i9dQZF1DXcBWIGoYBM5M',
+        'check out open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M!',
+        'spotify:playlist:37i9dQZF1DXcBWIGoYBM5M',
+        '(spotify:playlist:37i9dQZF1DXcBWIGoYBM5M)',
+      ]) {
+        final parsed = MusicLink.find(text);
+        expect(parsed, want, reason: text);
+        expect(parsed?.isSpotify, isTrue);
+      }
+
+      final short = MusicLink.find('Here: https://spotify.link/AbCdEf12345.');
+      expect(
+        short,
+        SpotifyShortLink(Uri.parse('https://spotify.link/AbCdEf12345')),
+      );
+      expect(short?.isSpotify, isTrue);
+
+      final spotiFi = MusicLink.find('http://spoti.fi/3xYzAbC');
+      expect(
+        spotiFi,
+        SpotifyShortLink(Uri.parse('https://spoti.fi/3xYzAbC')),
+      );
     });
 
     test(
