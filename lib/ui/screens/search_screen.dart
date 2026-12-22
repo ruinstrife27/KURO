@@ -732,7 +732,9 @@ class _LinkRow extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'Open ${link.kind.toLowerCase()}',
+                        link.isSpotify
+                            ? 'Import Spotify playlist'
+                            : 'Open ${link.kind.toLowerCase()}',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
@@ -744,7 +746,9 @@ class _LinkRow extends StatelessWidget {
                       ),
                       const SizedBox(height: 2),
                       Text(
-                        'From a YouTube Music link',
+                        link.isSpotify
+                            ? 'From a Spotify link'
+                            : 'From a YouTube Music link',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(

@@ -1,5 +1,4 @@
-/// A YouTube Music (or YouTube) link that KURO can open: a song, a playlist,
-/// an album or an artist.
+/// A YouTube Music, YouTube, or Spotify playlist link that KURO can open.
 ///
 /// [find] picks the first such link out of any text, so a whole chat message
 /// with a link inside it works as well as the bare link.
@@ -9,20 +8,26 @@ sealed class MusicLink {
   /// The id the service knows the thing by.
   String get id;
 
-  /// The link to send to someone else: the YouTube Music address.
+  /// The web address for this link.
   String get url;
 
   /// What the link points at, in a word ("Song", "Playlist", ...).
   String get kind;
 
+  /// True when this link comes from Spotify rather than YouTube Music.
+  bool get isSpotify => false;
+
   static final _videoId = RegExp(r'^[A-Za-z0-9_-]{11}$');
   static final _listId = RegExp(r'^[A-Za-z0-9_-]{10,80}$');
   static final _channelId = RegExp(r'^UC[A-Za-z0-9_-]{22}$');
   static final _albumId = RegExp(r'^MPREb_[A-Za-z0-9_-]{4,40}$');
+  static final _spotifyPlaylistId = RegExp(r'^[A-Za-z0-9]{22}$');
+  static final _shortCode = RegExp(r'^[A-Za-z0-9_-]{4,64}$');
 
-  /// Something that looks like a web address, with or without the scheme.
+  /// Something that looks like a supported web address or Spotify URI, with or
+  /// without the scheme.
   static final _candidate = RegExp(
-    r'(?<![\w.:/-])(?:https?://)?(?:[a-z0-9-]+\.)*(?:youtube\.com|youtu\.be)/\S*',
+    r'(?<![\w.:/-])(?:spotify:playlist:\S+|(?:https?://)?(?:[a-z0-9-]+\.)*(?:youtube\.com|youtu\.be|spotify\.com|spotify\.link|spoti\.fi)/\S*)',
     caseSensitive: false,
   );
 
@@ -33,6 +38,20 @@ sealed class MusicLink {
     'm.youtube.com',
   };
 
+  static const _spotifyHosts = {
+    'open.spotify.com',
+    'spotify.com',
+    'www.spotify.com',
+    'play.spotify.com',
+  };
+
+  static const _spotifyShortHosts = {
+    'spotify.link',
+    'www.spotify.link',
+    'spoti.fi',
+    'www.spoti.fi',
+  };
+
   /// The first link in [text] that KURO can open, or null when there is none.
   static MusicLink? find(String? text) {
     if (text == null || text.trim().isEmpty) return null;
@@ -40,6 +59,13 @@ sealed class MusicLink {
       var raw = match.group(0)!;
       // Punctuation that ends a sentence is not part of the address.
       raw = raw.replaceFirst(RegExp(r'''[)\]}>.,;:!?'"]+$'''), '');
+      if (raw.toLowerCase().startsWith('spotify:playlist:')) {
+        final rest = raw.substring('spotify:playlist:'.length);
+        final id = rest.split(RegExp(r'[?/#]')).first;
+        final spotify = _spotifyPlaylist(id);
+        if (spotify != null) return spotify;
+        continue;
+      }
       if (!raw.toLowerCase().startsWith('http')) raw = 'https://$raw';
       final uri = Uri.tryParse(raw);
       if (uri == null) continue;
@@ -51,12 +77,35 @@ sealed class MusicLink {
 
   /// What [uri] points at, or null when KURO cannot open it.
   static MusicLink? fromUri(Uri uri) {
+    if (uri.scheme == 'spotify') {
+      if (uri.host.toLowerCase() == 'playlist') {
+        final parts = uri.pathSegments.where((p) => p.isNotEmpty).toList();
+        return parts.isEmpty ? null : _spotifyPlaylist(parts.first);
+      }
+      final opaqueParts = uri.path.split(':').where((p) => p.isNotEmpty).toList();
+      if (opaqueParts.length == 2 && opaqueParts.first.toLowerCase() == 'playlist') {
+        return _spotifyPlaylist(opaqueParts[1]);
+      }
+      return null;
+    }
     if (uri.scheme != 'https' && uri.scheme != 'http') return null;
     final host = uri.host.toLowerCase();
     final parts = uri.pathSegments.where((p) => p.isNotEmpty).toList();
 
     if (host == 'youtu.be' || host == 'www.youtu.be') {
       return parts.isEmpty ? null : _song(parts.first);
+    }
+    if (_spotifyHosts.contains(host)) {
+      final idx = parts.indexOf('playlist');
+      if (idx >= 0 && idx + 1 < parts.length) {
+        return _spotifyPlaylist(parts[idx + 1]);
+      }
+      return null;
+    }
+    if (_spotifyShortHosts.contains(host)) {
+      if (parts.isEmpty || !_shortCode.hasMatch(parts.first)) return null;
+      final cleanUri = uri.scheme == 'http' ? uri.replace(scheme: 'https') : uri;
+      return SpotifyShortLink(cleanUri);
     }
     if (!_hosts.contains(host) || parts.isEmpty) return null;
 
@@ -86,8 +135,18 @@ sealed class MusicLink {
   static PlaylistLink? playlist(String id) =>
       _playlist(id.startsWith('VL') ? id.substring(2) : id);
 
+  /// A validated Spotify playlist link for [id], or null if [id] is not a
+  /// 22-character Spotify playlist identifier.
+  static SpotifyPlaylistLink? spotifyPlaylist(String id) =>
+      _spotifyPlaylist(id.trim());
+
   static SongLink? _song(String? id) =>
       id != null && _videoId.hasMatch(id) ? SongLink(id) : null;
+
+  static SpotifyPlaylistLink? _spotifyPlaylist(String? id) =>
+      id != null && _spotifyPlaylistId.hasMatch(id)
+          ? SpotifyPlaylistLink(id)
+          : null;
 
   static PlaylistLink? _playlist(String? id) {
     if (id == null || !_listId.hasMatch(id)) return null;
@@ -200,4 +259,61 @@ final class ArtistLink extends MusicLink {
 
   @override
   String toString() => 'ArtistLink($id)';
+}
+
+/// A Spotify playlist, identified by its 22-character Spotify playlist id.
+final class SpotifyPlaylistLink extends MusicLink {
+  const SpotifyPlaylistLink(this.id);
+
+  @override
+  final String id;
+
+  @override
+  String get url => 'https://open.spotify.com/playlist/$id';
+
+  @override
+  String get kind => 'Spotify playlist';
+
+  @override
+  bool get isSpotify => true;
+
+  @override
+  bool operator ==(Object other) =>
+      other is SpotifyPlaylistLink && other.id == id;
+
+  @override
+  int get hashCode => Object.hash('spotify_playlist', id);
+
+  @override
+  String toString() => 'SpotifyPlaylistLink($id)';
+}
+
+/// A shortened Spotify share link (`spotify.link/...` or `spoti.fi/...`) that
+/// redirects to a full Spotify address when resolved.
+final class SpotifyShortLink extends MusicLink {
+  const SpotifyShortLink(this.uri);
+
+  final Uri uri;
+
+  @override
+  String get id => uri.pathSegments.isEmpty ? '' : uri.pathSegments.first;
+
+  @override
+  String get url => uri.toString();
+
+  @override
+  String get kind => 'Spotify link';
+
+  @override
+  bool get isSpotify => true;
+
+  @override
+  bool operator ==(Object other) =>
+      other is SpotifyShortLink && other.url == url;
+
+  @override
+  int get hashCode => Object.hash('spotify_short', url);
+
+  @override
+  String toString() => 'SpotifyShortLink($url)';
 }

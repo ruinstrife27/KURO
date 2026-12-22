@@ -283,8 +283,16 @@ void main() {
     final field = find.byKey(const ValueKey('add_from_link_field'));
     await tester.enterText(field, 'not a link');
     await tester.pump();
-    expect(find.text('Not a YouTube Music link'), findsOneWidget);
+    expect(find.text('Not a supported music link'), findsOneWidget);
     expect(openKey().onPressed, isNull);
+
+    await tester.enterText(
+      field,
+      'https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M',
+    );
+    await tester.pump();
+    expect(find.text('Spotify playlist'), findsOneWidget);
+    expect(openKey().onPressed, isNotNull);
 
     await tester.enterText(
       field,

@@ -250,12 +250,12 @@ class _LibraryScreenState extends State<LibraryScreen> {
           subtitle: 'Custom track list',
           onTap: () => _showCreatePlaylistDialog(context, library),
         ),
-        // A playlist someone shared: it opens on its page, to save from there.
+        // Imports a public Spotify playlist, or opens a shared YouTube Music link.
         if (!offline)
           _LibraryRow(
-            leading: const _IconBox(Icons.link_rounded),
-            title: 'Add from a link',
-            subtitle: 'A playlist someone shared',
+            leading: const _IconBox(Icons.playlist_add_check_rounded),
+            title: 'Import Spotify Playlist',
+            subtitle: 'Also supports YouTube Music links',
             onTap: () => showAddFromLinkDialog(context),
           ),
         if (playlists.length >= 2)

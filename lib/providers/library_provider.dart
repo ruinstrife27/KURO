@@ -477,6 +477,10 @@ class LibraryProvider extends ChangeNotifier {
   /// them instead of copying them again.
   static const youtubePlaylistPrefix = 'yt_';
 
+  /// Spotify playlists imported by link carry this prefix so re-importing the
+  /// same playlist updates it in place instead of making a duplicate.
+  static const spotifyPlaylistPrefix = 'sp_';
+
   /// Copies what was read from the listener's YouTube Music library onto this
   /// phone: liked songs not here yet join the favourites (after the ones liked
   /// here), and each playlist is added, or updated when it was imported before
@@ -537,6 +541,103 @@ class LibraryProvider extends ChangeNotifier {
     if (changedPlaylists > 0) await _storage.savePlaylists(_playlists);
     if (newSongs > 0 || changedPlaylists > 0) notifyListeners();
     return (songs: newSongs, playlists: changedPlaylists);
+  }
+
+  /// Saves or updates an imported Spotify playlist in the local library under
+  /// `sp_<spotifyId>`, preserving any extra songs the listener manually added
+  /// in KURO.
+  Future<({PlaylistModel playlist, bool created, int addedSongs})>
+  importSpotifyPlaylist({
+    required String spotifyId,
+    required String title,
+    required List<SongModel> songs,
+    String description = '',
+    String? thumbnailUrl,
+    String? owner,
+  }) async {
+    final id = '$spotifyPlaylistPrefix$spotifyId';
+    final cleanTitle = title.trim().isEmpty ? 'Spotify Playlist' : title.trim();
+    final cleanDesc = description.trim();
+    final cleanAuthor = (owner != null && owner.trim().isNotEmpty)
+        ? owner.trim()
+        : 'Spotify';
+
+    final seen = <String>{};
+    final uniqueSongs = [
+      for (final s in songs)
+        if (s.id.isNotEmpty && seen.add(s.id)) s,
+    ];
+
+    final at = _playlists.indexWhere((p) => p.id == id);
+    if (at < 0) {
+      final created = PlaylistModel(
+        id: id,
+        title: cleanTitle,
+        description: cleanDesc,
+        thumbnailUrl: thumbnailUrl,
+        author: cleanAuthor,
+        songs: uniqueSongs,
+        createdAt: _clock(),
+      );
+      _playlists.add(created);
+      _invalidateWrappedCache();
+      notifyListeners();
+      await _storage.savePlaylists(_playlists);
+      return (
+        playlist: created,
+        created: true,
+        addedSongs: uniqueSongs.length,
+      );
+    }
+
+    final current = _playlists[at];
+    final existingIds = {for (final s in current.songs) s.id};
+    final importedIds = {for (final s in uniqueSongs) s.id};
+    final addedSongs = [
+      for (final s in uniqueSongs)
+        if (!existingIds.contains(s.id)) s,
+    ].length;
+
+    final merged = [
+      ...uniqueSongs,
+      for (final s in current.songs)
+        if (!importedIds.contains(s.id)) s,
+    ];
+
+    final nextThumb = (thumbnailUrl != null && thumbnailUrl.trim().isNotEmpty)
+        ? thumbnailUrl.trim()
+        : current.thumbnailUrl;
+    final nextDesc = cleanDesc.isNotEmpty ? cleanDesc : current.description;
+
+    final sameSongs =
+        merged.length == current.songs.length &&
+        [for (final s in merged) s.id].join(',') ==
+            [for (final s in current.songs) s.id].join(',');
+    final sameMeta =
+        current.title == cleanTitle &&
+        current.description == nextDesc &&
+        current.thumbnailUrl == nextThumb &&
+        current.author == cleanAuthor;
+
+    if (sameSongs && sameMeta) {
+      return (playlist: current, created: false, addedSongs: 0);
+    }
+
+    final updated = current.copyWith(
+      title: cleanTitle,
+      description: nextDesc,
+      thumbnailUrl: nextThumb,
+      author: cleanAuthor,
+      songs: merged,
+    );
+    _playlists[at] = updated;
+    _invalidateWrappedCache();
+    notifyListeners();
+    await _storage.savePlaylists(_playlists);
+    if (updated.keepOffline && addedSongs > 0) {
+      onOfflineWanted?.call();
+    }
+    return (playlist: updated, created: false, addedSongs: addedSongs);
   }
 
   /// Fills in the portrait and audience of followed artists saved without them
