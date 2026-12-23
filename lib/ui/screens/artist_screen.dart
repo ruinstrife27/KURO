@@ -12,6 +12,7 @@ import '../artist/artist_about.dart';
 import 'package:provider/provider.dart';
 
 import '../../models/playlist_page.dart';
+import '../../providers/library_provider.dart';
 import '../../providers/player_provider.dart';
 import '../artist/artist_actions.dart';
 import '../artist/artist_all_songs.dart';
@@ -22,6 +23,8 @@ import '../artist/your_top_songs.dart';
 import '../artist/release_carousel.dart';
 import '../artist/similar_artists_row.dart';
 import '../home/home_palette.dart';
+import '../settings/settings_widgets.dart';
+import '../widgets/block_actions.dart';
 import '../widgets/mini_player.dart';
 import '../widgets/skeleton.dart';
 import 'album_screen.dart';
@@ -268,6 +271,74 @@ class _ArtistScreenState extends State<ArtistScreen> {
     );
   }
 
+  void _showArtistOptions(BuildContext hostContext, ArtistProfile profile) {
+    showGlassSheet<void>(
+      hostContext,
+      title: profile.name,
+      builder: (sheetContext) {
+        final library = sheetContext.watch<LibraryProvider?>();
+        final blocked =
+            library?.isArtistBlocked(
+              name: profile.name,
+              browseId: profile.browseId,
+            ) ??
+            false;
+        return SettingsCard(
+          children: [
+            if (profile.browseId.isNotEmpty)
+              SettingsRow(
+                icon: Icons.ios_share_rounded,
+                title: 'Share artist',
+                detail: 'Send a link to ${profile.name}',
+                onTap: () {
+                  Navigator.pop(sheetContext);
+                  if (hostContext.mounted) {
+                    shareMusicLink(
+                      hostContext,
+                      ArtistLink(profile.browseId),
+                      title: profile.name,
+                    );
+                  }
+                },
+              ),
+            if (library != null)
+              SettingsRow(
+                icon: blocked
+                    ? Icons.check_circle_outline_rounded
+                    : Icons.person_off_outlined,
+                title: blocked ? 'Unblock artist' : "Don't play this artist",
+                detail: blocked
+                    ? 'Allow ${profile.name} in radio and mixes again'
+                    : 'Hide ${profile.name} from radio, mixes and playlists',
+                onTap: () {
+                  Navigator.pop(sheetContext);
+                  if (!hostContext.mounted) return;
+                  if (blocked) {
+                    unawaited(
+                      unblockArtistWithToast(
+                        hostContext,
+                        name: profile.name,
+                        browseId: profile.browseId,
+                      ),
+                    );
+                  } else {
+                    unawaited(
+                      blockArtistWithUndo(
+                        hostContext,
+                        name: profile.name,
+                        browseId: profile.browseId,
+                        imageUrl: profile.portraitUrl(),
+                      ),
+                    );
+                  }
+                },
+              ),
+          ],
+        );
+      },
+    );
+  }
+
   /// Reads the portrait's colour once per image.
   Future<void> _ensureTint(String? url) async {
     if (!mounted || url == null || url.isEmpty || url == _tintFor) return;
@@ -338,6 +409,11 @@ class _ArtistScreenState extends State<ArtistScreen> {
                         ),
                   actionLabel: 'Share',
                   actionIcon: Icons.ios_share_rounded,
+                  onSecondaryAction: profile == null
+                      ? null
+                      : () => _showArtistOptions(context, profile),
+                  secondaryActionLabel: 'Artist options',
+                  secondaryActionIcon: Icons.more_horiz_rounded,
                 ),
               ),
               if (snapshot.hasError)

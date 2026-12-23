@@ -19,7 +19,14 @@ class KeepListeningSection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final history = context.watch<LibraryProvider>().history;
+    final library = context.watch<LibraryProvider>();
+    final blocked = library.blocklist;
+    final history = blocked.isEmpty
+        ? library.history
+        : [
+            for (final s in library.history)
+              if (!blocked.isSongBlocked(s)) s,
+          ];
     final anchorId = context.select<PlayerProvider, String?>((p) => p.currentSong?.id) ?? lastPlayed?.id;
 
     final songs = HomeFeedRules.keepListening(history, anchorId: anchorId);

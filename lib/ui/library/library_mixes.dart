@@ -32,6 +32,7 @@ class _LibraryMixesState extends State<LibraryMixes> with SkipCountsState {
       history: library.history,
       skips: skipCounts,
       limit: HomeExtrasRules.libraryMixLimit,
+      blocklist: library.blocklist,
     );
     final kuro = context.kuro;
 

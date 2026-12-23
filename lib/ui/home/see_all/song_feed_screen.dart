@@ -3,7 +3,9 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../../../models/blocked_content.dart';
 import '../../../models/song_model.dart';
+import '../../../providers/library_provider.dart';
 import '../../../providers/player_provider.dart';
 import '../../widgets/song_tile.dart';
 import 'see_all_scaffold.dart';
@@ -90,7 +92,17 @@ class _SongFeedScreenState extends State<SongFeedScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final songs = _songs;
+    final blocked =
+        context.select<LibraryProvider?, BlocklistSnapshot?>(
+          (l) => l?.blocklist,
+        ) ??
+        BlocklistSnapshot.empty;
+    final songs = blocked.isEmpty
+        ? _songs
+        : [
+            for (final s in _songs)
+              if (!blocked.isSongBlocked(s)) s,
+          ];
     final player = context.read<PlayerProvider>();
     final hasSongs = songs.isNotEmpty;
     return SeeAllScaffold(

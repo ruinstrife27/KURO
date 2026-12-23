@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import '../../theme/kuro_colors.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
@@ -10,6 +12,7 @@ import '../../providers/player_provider.dart';
 import '../../services/artist_pick_service.dart';
 import '../../services/yt_music_next_client.dart';
 import '../home/home_palette.dart';
+import '../widgets/block_actions.dart';
 import '../widgets/liquid_glass_toast.dart';
 
 /// Play, shuffle, radio and follow for an artist.
@@ -57,6 +60,27 @@ class ArtistActions extends StatelessWidget {
     final songs = profile.topSongs;
     final enabled = songs.isNotEmpty;
     final player = context.read<PlayerProvider>();
+    final blocked = context.select<LibraryProvider?, bool>(
+      (l) =>
+          l?.isArtistBlocked(
+            name: profile.name,
+            browseId: profile.browseId,
+          ) ??
+          false,
+    );
+
+    void runOrPromptUnblock(VoidCallback action) {
+      if (!blocked) {
+        action();
+        return;
+      }
+      promptUnblockArtistToPlay(
+        context,
+        name: profile.name,
+        browseId: profile.browseId,
+        onUnblocked: action,
+      );
+    }
 
     return Padding(
       padding: const EdgeInsets.fromLTRB(22, 4, 22, 18),
@@ -66,15 +90,20 @@ class ArtistActions extends StatelessWidget {
             message: 'Play',
             child: GestureDetector(
               onTap: enabled
-                  ? () {
-                      final queue = (queueOverride != null && queueOverride!.isNotEmpty)
+                  ? () => runOrPromptUnblock(() {
+                      final queue =
+                          (queueOverride != null && queueOverride!.isNotEmpty)
                           ? queueOverride!
                           : songs;
-                      player.playSong(queue.first, newQueue: queue, label: profile.name);
-                    }
+                      player.playSong(
+                        queue.first,
+                        newQueue: queue,
+                        label: profile.name,
+                      );
+                    })
                   : null,
               child: AnimatedOpacity(
-                opacity: enabled ? 1 : 0.4,
+                opacity: enabled ? (blocked ? 0.5 : 1) : 0.4,
                 duration: const Duration(milliseconds: 200),
                 child: Container(
                   width: 58,
@@ -97,12 +126,13 @@ class ArtistActions extends StatelessWidget {
             tooltip: 'Shuffle',
             palette: palette,
             onTap: enabled
-                ? () {
-                    final queue = (queueOverride != null && queueOverride!.isNotEmpty)
+                ? () => runOrPromptUnblock(() {
+                    final queue =
+                        (queueOverride != null && queueOverride!.isNotEmpty)
                         ? queueOverride!
                         : songs;
                     player.playShuffled(List.of(queue), label: profile.name);
-                  }
+                  })
                 : null,
           ),
           const SizedBox(width: 10),
@@ -110,7 +140,9 @@ class ArtistActions extends StatelessWidget {
             icon: Icons.sensors_rounded,
             tooltip: 'Start radio',
             palette: palette,
-            onTap: enabled ? () => _startRadio(context, player) : null,
+            onTap: enabled
+                ? () => runOrPromptUnblock(() => _startRadio(context, player))
+                : null,
           ),
           const SizedBox(width: 12),
           // Takes what is left and shrinks its label on a very narrow screen.
@@ -166,6 +198,55 @@ class _FollowButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final blocked = context.select<LibraryProvider?, bool>(
+      (l) =>
+          l?.isArtistBlocked(
+            name: profile.name,
+            browseId: profile.browseId,
+          ) ??
+          false,
+    );
+    if (blocked) {
+      final danger = context.kuro.danger;
+      return AnimatedContainer(
+        duration: const Duration(milliseconds: 250),
+        curve: Curves.easeOutCubic,
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(24),
+          color: danger.withOpacity(0.14),
+          border: Border.all(color: danger.withOpacity(0.8)),
+        ),
+        child: TextButton(
+          onPressed: () => unawaited(
+            unblockArtistWithToast(
+              context,
+              name: profile.name,
+              browseId: profile.browseId,
+            ),
+          ),
+          style: TextButton.styleFrom(
+            minimumSize: const Size(48, 48),
+            padding: const EdgeInsets.symmetric(horizontal: 18),
+            foregroundColor: danger,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(24),
+            ),
+          ),
+          child: const FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.block_rounded, size: 17),
+                SizedBox(width: 6),
+                Text('Blocked', style: TextStyle(fontWeight: FontWeight.w800)),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
     final following = context.select<LibraryProvider, bool>((l) => l.isFollowing(profile.browseId));
     return AnimatedContainer(
       duration: const Duration(milliseconds: 250),

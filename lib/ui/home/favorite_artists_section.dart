@@ -50,6 +50,7 @@ class _FavoriteArtistsSectionState extends State<FavoriteArtistsSection>
         favorites: library.favorites,
         history: library.history,
         followed: library.followedArtists,
+        blocklist: library.blocklist,
       ),
       shouldRebuild: (a, b) => !listEquals(a, b),
       builder: (context, artists, _) {

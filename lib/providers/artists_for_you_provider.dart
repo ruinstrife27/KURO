@@ -75,6 +75,7 @@ class ArtistsForYouProvider extends ChangeNotifier {
       favorites: library.favorites,
       history: _plays(library),
       followed: library.followedArtists,
+      blocklist: library.blocklist,
     );
     final day = _dayKey();
     if (signature == _requested && day == _requestedDay) {
@@ -98,13 +99,14 @@ class ArtistsForYouProvider extends ChangeNotifier {
     return now.year * 10000 + now.month * 100 + now.day;
   }
 
-  /// Takes out of the shown list the artists the listener now knows.
+  /// Takes out of the shown list the artists the listener now knows or blocked.
   void _dropKnown(LibraryProvider library) {
     final kept = _service.withoutKnown(
       _suggestions,
       favorites: library.favorites,
       history: _plays(library),
       followed: library.followedArtists,
+      blocklist: library.blocklist,
     );
     if (identical(kept, _suggestions) || kept.length == _suggestions.length) return;
     _suggestions = kept;
@@ -225,6 +227,7 @@ class ArtistsForYouProvider extends ChangeNotifier {
       favorites: library.favorites,
       history: _plays(library),
       followed: library.followedArtists,
+      blocklist: library.blocklist,
     );
     _suggestions = carried.isEmpty ? result : [...result, ...carried];
     if (carried.isNotEmpty) unawaited(_saveExtras(carried));

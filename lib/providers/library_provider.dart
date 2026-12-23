@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import '../models/album_metadata.dart';
+import '../models/blocked_content.dart';
 import '../models/followed_artist.dart';
 import '../models/listening_habits.dart';
 import '../models/listening_stats.dart';
@@ -11,6 +12,7 @@ import '../models/song_model.dart';
 import '../models/playlist_model.dart';
 import '../models/year_wrapped.dart';
 import '../services/artist_details_filler.dart';
+import '../services/artist_key.dart';
 import '../services/library_import.dart';
 import '../services/offline_lyrics.dart';
 import '../services/offline_media.dart';
@@ -25,6 +27,9 @@ class LibraryProvider extends ChangeNotifier {
   List<SongModel> _history = [];
   List<SongModel> _downloadedSongs = [];
   List<FollowedArtist> _followed = [];
+  List<BlockedArtist> _blockedArtists = [];
+  List<BlockedSong> _blockedSongs = [];
+  BlocklistSnapshot? _blocklistCache;
   final Set<String> _downloadedSongIds = {};
   final Set<String> _detailsTried = {};
   bool _isLoading = true;
@@ -42,6 +47,30 @@ class LibraryProvider extends ChangeNotifier {
 
   /// Artists the listener follows, newest first.
   List<FollowedArtist> get followedArtists => List.unmodifiable(_followed);
+
+  /// Artists the listener blocked ("Don't play"), newest first.
+  List<BlockedArtist> get blockedArtists => List.unmodifiable(_blockedArtists);
+
+  /// Songs the listener blocked ("Don't play"), newest first.
+  List<BlockedSong> get blockedSongs => List.unmodifiable(_blockedSongs);
+
+  /// Fast O(1) lookup snapshot for blocked songs and artists.
+  BlocklistSnapshot get blocklist =>
+      _blocklistCache ??= BlocklistSnapshot.fromItems(
+        songs: _blockedSongs,
+        artists: _blockedArtists,
+      );
+
+  void _invalidateBlocklistCache() {
+    _blocklistCache = null;
+  }
+
+  bool isSongBlocked(SongModel song) => blocklist.isSongBlocked(song);
+
+  bool isSongIdBlocked(String songId) => blocklist.isSongIdBlocked(songId);
+
+  bool isArtistBlocked({required String name, String? browseId}) =>
+      blocklist.isArtistBlocked(name: name, browseId: browseId);
 
   LibraryProvider({DateTime Function()? clock}) : _clock = clock ?? DateTime.now {
     loadLibraryData();
@@ -241,6 +270,8 @@ class LibraryProvider extends ChangeNotifier {
     final stats = await _storage.loadListeningStats();
     final downloadedSongs = await _storage.loadDownloadedSongs();
     final followed = await _storage.loadFollowedArtists();
+    final blockedArtists = await _storage.loadBlockedArtists();
+    final blockedSongs = await _storage.loadBlockedSongs();
     final lastPlaylistId = await _storage.loadLastPlaylistId();
     final offlineSkipped = await _storage.loadOfflineSkipped();
     final playCounts = await _storage.loadPlayCounts();
@@ -255,6 +286,9 @@ class LibraryProvider extends ChangeNotifier {
     _playlists = playlists;
     _downloadedSongs = downloadedSongs;
     _followed = followed;
+    _blockedArtists = blockedArtists;
+    _blockedSongs = blockedSongs;
+    _invalidateBlocklistCache();
     _lastPlaylistId = lastPlaylistId;
     _offlineSkipped = offlineSkipped;
     _pinned = pinned;
@@ -687,6 +721,215 @@ class LibraryProvider extends ChangeNotifier {
     await _storage.saveFollowedArtists(_followed);
   }
 
+  /// Blocks [song] ("Don't play this song"). If the song is currently in Liked
+  /// Songs, it is removed from favourites automatically and captured in the
+  /// returned [SongBlockUndo] token so an Undo tap restores both states.
+  Future<SongBlockUndo> blockSong(SongModel song) async {
+    final cleanId = song.id.trim();
+    if (cleanId.isEmpty) {
+      return const SongBlockUndo(songId: '', wasAlreadyBlocked: false);
+    }
+    final alreadyBlocked = _blockedSongs.any((s) => s.id == cleanId);
+    RemovedFavorite? removedFav;
+    final favIndex = _favorites.indexWhere((s) => s.id == cleanId);
+    if (favIndex != -1) {
+      final favSong = _favorites.removeAt(favIndex);
+      removedFav = RemovedFavorite(favSong, favIndex);
+      onFavoriteChanged?.call(favSong, false);
+    }
+
+    _blockedSongs.removeWhere((s) => s.id == cleanId);
+    _blockedSongs.insert(
+      0,
+      BlockedSong.fromSong(song, blockedAt: _clock()),
+    );
+    _invalidateBlocklistCache();
+    notifyListeners();
+
+    if (removedFav != null) {
+      await _storage.saveFavorites(_favorites);
+    }
+    await _storage.saveBlockedSongs(_blockedSongs);
+    return SongBlockUndo(
+      songId: cleanId,
+      wasAlreadyBlocked: alreadyBlocked,
+      removedFavorite: removedFav,
+    );
+  }
+
+  /// Unblocks the song with [songId].
+  Future<void> unblockSong(String songId) async {
+    final before = _blockedSongs.length;
+    _blockedSongs.removeWhere((s) => s.id == songId);
+    if (_blockedSongs.length == before) return;
+    _invalidateBlocklistCache();
+    notifyListeners();
+    await _storage.saveBlockedSongs(_blockedSongs);
+  }
+
+  /// Reverts a [blockSong] action, unblocking the song (if newly blocked) and
+  /// restoring it to Liked Songs if it was auto-unliked.
+  Future<void> undoSongBlock(SongBlockUndo undo) async {
+    if (undo.songId.isEmpty) return;
+    var blockChanged = false;
+    if (!undo.wasAlreadyBlocked) {
+      final before = _blockedSongs.length;
+      _blockedSongs.removeWhere((s) => s.id == undo.songId);
+      blockChanged = _blockedSongs.length != before;
+      if (blockChanged) _invalidateBlocklistCache();
+    }
+    if (undo.removedFavorite != null) {
+      await restoreFavorites([undo.removedFavorite!]);
+    } else if (blockChanged) {
+      notifyListeners();
+    }
+    if (blockChanged) {
+      await _storage.saveBlockedSongs(_blockedSongs);
+    }
+  }
+
+  /// Blocks an artist ("Don't play this artist"). If the artist is currently
+  /// followed, they are unfollowed automatically and captured in the returned
+  /// [ArtistBlockUndo] token so Undo restores the follow.
+  Future<ArtistBlockUndo> blockArtist({
+    required String name,
+    String? browseId,
+    String? imageUrl,
+  }) async {
+    final cleanName = name.trim();
+    final key = normalizeArtistKey(cleanName);
+    final cleanBrowseId = (browseId != null && browseId.trim().isNotEmpty)
+        ? browseId.trim()
+        : null;
+    if (key.isEmpty && cleanBrowseId == null) {
+      return const ArtistBlockUndo(key: '', wasAlreadyBlocked: false);
+    }
+
+    bool matchesBlocked(BlockedArtist a) =>
+        (key.isNotEmpty && a.key == key) ||
+        (cleanBrowseId != null && a.browseId == cleanBrowseId);
+
+    final existing = _blockedArtists.where(matchesBlocked).firstOrNull;
+    final alreadyBlocked = existing != null;
+
+    FollowedArtist? removedFollow;
+    var removedFollowIndex = 0;
+    final followIndex = _followed.indexWhere(
+      (a) =>
+          (cleanBrowseId != null && a.browseId == cleanBrowseId) ||
+          (key.isNotEmpty && normalizeArtistKey(a.name) == key),
+    );
+    if (followIndex != -1) {
+      removedFollowIndex = followIndex;
+      removedFollow = _followed.removeAt(followIndex);
+    }
+
+    final cachedPortrait = _artistPortraits[primaryArtistKey(cleanName)];
+    final resolvedBrowseId =
+        cleanBrowseId ??
+        removedFollow?.browseId ??
+        existing?.browseId ??
+        cachedPortrait?.browseId;
+    final resolvedImage = (imageUrl != null && imageUrl.trim().isNotEmpty)
+        ? imageUrl.trim()
+        : (removedFollow?.imageUrl ??
+              existing?.imageUrl ??
+              cachedPortrait?.photoUrl);
+
+    _blockedArtists.removeWhere(matchesBlocked);
+    _blockedArtists.insert(
+      0,
+      BlockedArtist(
+        key: key,
+        name: cleanName.isNotEmpty ? cleanName : (removedFollow?.name ?? 'Artist'),
+        browseId: resolvedBrowseId,
+        imageUrl: resolvedImage,
+        blockedAt: _clock(),
+      ),
+    );
+    _invalidateBlocklistCache();
+    notifyListeners();
+
+    if (removedFollow != null) {
+      await _storage.saveFollowedArtists(_followed);
+    }
+    await _storage.saveBlockedArtists(_blockedArtists);
+    return ArtistBlockUndo(
+      key: key,
+      browseId: resolvedBrowseId,
+      wasAlreadyBlocked: alreadyBlocked,
+      removedFollow: removedFollow,
+      removedFollowIndex: removedFollowIndex,
+    );
+  }
+
+  /// Unblocks an artist matching [key], [browseId], or [name].
+  Future<void> unblockArtist({
+    String? key,
+    String? browseId,
+    String? name,
+  }) async {
+    final normKey = key != null && key.trim().isNotEmpty
+        ? normalizeArtistKey(key)
+        : (name != null && name.trim().isNotEmpty
+              ? normalizeArtistKey(name)
+              : '');
+    final alphaKey = normKey.isNotEmpty ? alphanumericArtistKey(normKey) : '';
+    final cleanBrowse = browseId != null && browseId.trim().isNotEmpty
+        ? browseId.trim()
+        : null;
+    if (normKey.isEmpty && cleanBrowse == null) return;
+
+    final before = _blockedArtists.length;
+    _blockedArtists.removeWhere((a) {
+      if (cleanBrowse != null && a.browseId == cleanBrowse) return true;
+      if (normKey.isNotEmpty && a.key == normKey) return true;
+      if (alphaKey.length >= 4 && alphanumericArtistKey(a.key) == alphaKey) {
+        return true;
+      }
+      return false;
+    });
+    if (_blockedArtists.length == before) return;
+    _invalidateBlocklistCache();
+    notifyListeners();
+    await _storage.saveBlockedArtists(_blockedArtists);
+  }
+
+  /// Reverts a [blockArtist] action, unblocking the artist (if newly blocked)
+  /// and restoring their follow state if they were auto-unfollowed.
+  Future<void> undoArtistBlock(ArtistBlockUndo undo) async {
+    if (undo.key.isEmpty && undo.browseId == null) return;
+    var blockChanged = false;
+    if (!undo.wasAlreadyBlocked) {
+      final before = _blockedArtists.length;
+      _blockedArtists.removeWhere(
+        (a) =>
+            (undo.key.isNotEmpty && a.key == undo.key) ||
+            (undo.browseId != null && a.browseId == undo.browseId),
+      );
+      blockChanged = _blockedArtists.length != before;
+      if (blockChanged) _invalidateBlocklistCache();
+    }
+    var followRestored = false;
+    final follow = undo.removedFollow;
+    if (follow != null && !isFollowing(follow.browseId)) {
+      _followed.insert(
+        undo.removedFollowIndex.clamp(0, _followed.length),
+        follow,
+      );
+      followRestored = true;
+    }
+    if (blockChanged || followRestored) {
+      notifyListeners();
+    }
+    if (followRestored) {
+      await _storage.saveFollowedArtists(_followed);
+    }
+    if (blockChanged) {
+      await _storage.saveBlockedArtists(_blockedArtists);
+    }
+  }
+
   SongModel _enrichSongMetadata(SongModel song) {
     if (AlbumMetadata.isRealTitle(song.album)) return song;
     final fromCount = _playCounts.tallyOf(song.id)?.song;
@@ -1031,6 +1274,7 @@ class LibraryProvider extends ChangeNotifier {
   /// once, leaving out the ones the listener deleted on purpose.
   List<SongModel> songsToKeepOffline() {
     final seen = <String>{};
+    final blocked = blocklist;
     return [
       for (final p in _playlists)
         if (p.keepOffline)
@@ -1038,22 +1282,27 @@ class LibraryProvider extends ChangeNotifier {
             if (s.id.isNotEmpty &&
                 !_downloadedSongIds.contains(s.id) &&
                 !_offlineSkipped.contains(s.id) &&
+                !blocked.isSongBlocked(s) &&
                 seen.add(s.id))
               s,
     ];
   }
 
   /// The playlists kept offline that still have songs to fetch.
-  List<PlaylistModel> get keptOfflineWithMissing => [
-    for (final p in _playlists)
-      if (p.keepOffline &&
-          p.songs.any(
-            (s) =>
-                !_downloadedSongIds.contains(s.id) &&
-                !_offlineSkipped.contains(s.id),
-          ))
-        p,
-  ];
+  List<PlaylistModel> get keptOfflineWithMissing {
+    final blocked = blocklist;
+    return [
+      for (final p in _playlists)
+        if (p.keepOffline &&
+            p.songs.any(
+              (s) =>
+                  !_downloadedSongIds.contains(s.id) &&
+                  !_offlineSkipped.contains(s.id) &&
+                  !blocked.isSongBlocked(s),
+            ))
+          p,
+    ];
+  }
 
   /// The playlist songs were last added to, when it still exists.
   PlaylistModel? get lastUsedPlaylist {
@@ -1343,4 +1592,34 @@ class DownloadRemoval {
 
   /// For a shutdown: delete now instead of waiting.
   bool get pending => !done && (_timer?.isActive ?? false);
+}
+
+/// Captures state needed to revert [LibraryProvider.blockSong].
+class SongBlockUndo {
+  const SongBlockUndo({
+    required this.songId,
+    required this.wasAlreadyBlocked,
+    this.removedFavorite,
+  });
+
+  final String songId;
+  final bool wasAlreadyBlocked;
+  final RemovedFavorite? removedFavorite;
+}
+
+/// Captures state needed to revert [LibraryProvider.blockArtist].
+class ArtistBlockUndo {
+  const ArtistBlockUndo({
+    required this.key,
+    this.browseId,
+    required this.wasAlreadyBlocked,
+    this.removedFollow,
+    this.removedFollowIndex = 0,
+  });
+
+  final String key;
+  final String? browseId;
+  final bool wasAlreadyBlocked;
+  final FollowedArtist? removedFollow;
+  final int removedFollowIndex;
 }

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
@@ -5,11 +7,13 @@ import 'package:provider/provider.dart';
 import '../../models/song_model.dart';
 import '../../providers/library_provider.dart';
 import '../../providers/player_provider.dart';
+import '../../services/artist_key.dart';
 import '../../theme/kuro_colors.dart';
 import '../../utils/haptics.dart';
 import '../glass/glass_kit.dart';
 import '../screens/artist_screen.dart';
 import '../settings/settings_widgets.dart';
+import '../widgets/block_actions.dart';
 import '../widgets/bouncing_widget.dart';
 import '../widgets/custom_equalizer_sheet.dart';
 import '../widgets/kuro_image.dart';
@@ -157,6 +161,30 @@ class _OptionsBody extends StatelessWidget {
                   : 'Off, tune five bands',
               onTap: then(() => CustomEqualizerSheet.show(host)),
             ),
+          ],
+        ),
+        SettingsCard(
+          children: [
+            SettingsRow(
+              icon: Icons.block_rounded,
+              title: "Don't play this song",
+              detail: 'Skip now and hide from radio',
+              onTap: then(() => unawaited(blockSongWithUndo(host, song))),
+            ),
+            if (primaryArtistName(song.artist).isNotEmpty)
+              SettingsRow(
+                icon: Icons.person_off_outlined,
+                title: "Don't play this artist",
+                detail: primaryArtistName(song.artist),
+                onTap: then(
+                  () => unawaited(
+                    blockArtistWithUndo(
+                      host,
+                      name: primaryArtistName(song.artist),
+                    ),
+                  ),
+                ),
+              ),
           ],
         ),
       ],

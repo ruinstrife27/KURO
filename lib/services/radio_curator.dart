@@ -1,3 +1,4 @@
+import '../models/blocked_content.dart';
 import '../models/radio_page.dart';
 import '../models/song_model.dart';
 import '../models/track_info.dart';
@@ -8,6 +9,8 @@ import 'curation_policy.dart';
 enum DropReason {
   noId,
   repeat,
+  blockedSong,
+  blockedArtist,
   duplicateSong,
   recentlyPlayed,
   podcast,
@@ -35,7 +38,14 @@ class CuratedSong {
 class RadioCurator {
   RadioCurator({required this.policy, required SongModel seed})
       : _seedArtist = _primaryArtist(seed.artist),
-        _exempt = _versionWords(seed.title) {
+        _exempt = _versionWords(seed.title),
+        _blocklist = (policy.blockedSongIds.isEmpty &&
+                policy.blockedArtistKeys.isEmpty)
+            ? BlocklistSnapshot.empty
+            : BlocklistSnapshot(
+                songIds: policy.blockedSongIds,
+                artistKeys: policy.blockedArtistKeys,
+              ) {
     _seenIds.add(seed.id);
     _remember(seed);
   }
@@ -43,6 +53,7 @@ class RadioCurator {
   final CurationPolicy policy;
   final String _seedArtist;
   final Set<String> _exempt;
+  final BlocklistSnapshot _blocklist;
 
   int _step = 0;
   final Set<String> _seenIds = {};
@@ -123,6 +134,14 @@ class RadioCurator {
     if (song.id.isEmpty) return DropReason.noId;
     if (!recheck && (_seenIds.contains(song.id) || _deferredIds.contains(song.id))) return DropReason.repeat;
     if (_seenIds.contains(song.id)) return DropReason.repeat;
+    if (!_blocklist.isEmpty) {
+      final blockReason = _blocklist.reasonForSong(song);
+      if (blockReason != null) {
+        return blockReason.isSong
+            ? DropReason.blockedSong
+            : DropReason.blockedArtist;
+      }
+    }
     if (policy.avoidIds.contains(song.id)) return DropReason.recentlyPlayed;
     if (_isDuplicate(song)) return DropReason.duplicateSong;
 

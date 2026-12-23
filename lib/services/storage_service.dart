@@ -10,6 +10,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:youtube_explode_dart/youtube_explode_dart.dart';
 import '../models/onboarding_profile.dart';
 import '../models/artist_suggestion.dart';
+import '../models/blocked_content.dart';
 import '../models/followed_artist.dart';
 import '../models/listening_stats.dart';
 import '../models/play_counts.dart';
@@ -1672,6 +1673,63 @@ class StorageService {
     await p.setString(
       AppConstants.keyFollowedArtists,
       jsonEncode([for (final a in artists) a.toMap()]),
+    );
+  }
+
+  /// Artists the listener blocked ("Don't play this artist"), newest first.
+  Future<List<BlockedArtist>> loadBlockedArtists() async {
+    final p = await prefs;
+    final raw = p.getString(AppConstants.keyBlockedArtists);
+    if (raw == null || raw.isEmpty) return [];
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! List) return [];
+      return [for (final e in decoded) ?BlockedArtist.fromMap(e)];
+    } catch (_) {
+      return [];
+    }
+  }
+
+  Future<void> saveBlockedArtists(List<BlockedArtist> artists) async {
+    final p = await prefs;
+    await p.setString(
+      AppConstants.keyBlockedArtists,
+      jsonEncode([for (final a in artists) a.toMap()]),
+    );
+  }
+
+  /// Songs the listener blocked ("Don't play this song"), newest first.
+  Future<List<BlockedSong>> loadBlockedSongs() async {
+    final p = await prefs;
+    final raw = p.getString(AppConstants.keyBlockedSongs);
+    if (raw == null || raw.isEmpty) return [];
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! List) return [];
+      return [for (final e in decoded) ?BlockedSong.fromMap(e)];
+    } catch (_) {
+      return [];
+    }
+  }
+
+  Future<void> saveBlockedSongs(List<BlockedSong> songs) async {
+    final p = await prefs;
+    await p.setString(
+      AppConstants.keyBlockedSongs,
+      jsonEncode([for (final s in songs) s.toMap()]),
+    );
+  }
+
+  /// Combined lookup snapshot of blocked songs and artists for background
+  /// radio and recommendation services.
+  Future<BlocklistSnapshot> loadBlocklist() async {
+    final results = await Future.wait([
+      loadBlockedSongs(),
+      loadBlockedArtists(),
+    ]);
+    return BlocklistSnapshot.fromItems(
+      songs: results[0] as List<BlockedSong>,
+      artists: results[1] as List<BlockedArtist>,
     );
   }
 

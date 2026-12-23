@@ -5,6 +5,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../../models/blocked_content.dart';
 import '../../models/song_model.dart';
 import '../../models/year_wrapped.dart';
 import '../../services/home_layout.dart';
@@ -191,6 +192,12 @@ class _HomeScreenState extends State<HomeScreen>
                     listenable: HomeLayoutStore.shared,
                     builder: (context, _) {
                       final sections = HomeLayoutStore.shared.layout.visible;
+                      final blocklist = library.blocklist;
+                      final lastPlayed =
+                          (feed.lastPlayed != null &&
+                              !blocklist.isSongBlocked(feed.lastPlayed!))
+                          ? feed.lastPlayed
+                          : null;
                       return SliverList(
                         delegate: SliverChildListDelegate([
                           const SlowConnectionBanner(),
@@ -198,10 +205,15 @@ class _HomeScreenState extends State<HomeScreen>
                           // Wrapped spotlight sits right above the Continue Listening banner during Dec 1 – Jan 7.
                           WrappedBanner(clock: widget.clock),
                           // Resume card: collapses while playing, never shown on a fresh install.
-                          HomeHero(lastPlayed: feed.lastPlayed),
+                          HomeHero(lastPlayed: lastPlayed),
                           // In the listener's order (Edit Home), hidden ones left out.
                           for (var i = 0; i < sections.length; i++)
-                            ..._section(sections[i], feed),
+                            ..._section(
+                              sections[i],
+                              feed,
+                              blocklist,
+                              lastPlayed,
+                            ),
                         ]),
                       );
                     },
@@ -214,85 +226,96 @@ class _HomeScreenState extends State<HomeScreen>
     );
   }
 
+  List<SongModel> _unblocked(
+    List<SongModel> songs,
+    BlocklistSnapshot blocklist,
+  ) => blocklist.isEmpty
+      ? songs
+      : [for (final s in songs) if (!blocklist.isSongBlocked(s)) s];
+
   /// What one section of Home is made of.
-  List<Widget> _section(HomeSection section, HomeFeedProvider feed) =>
-      switch (section) {
-        HomeSection.quickPicks => [
-          QuickPicksSection(
-            key: ValueKey('quick_picks_$_round'),
-            leaveOut: feed.lastPlayed,
+  List<Widget> _section(
+    HomeSection section,
+    HomeFeedProvider feed,
+    BlocklistSnapshot blocklist,
+    SongModel? lastPlayed,
+  ) => switch (section) {
+    HomeSection.quickPicks => [
+      QuickPicksSection(
+        key: ValueKey('quick_picks_$_round'),
+        leaveOut: lastPlayed,
+      ),
+    ],
+    HomeSection.keepListening => [
+      KeepListeningSection(lastPlayed: lastPlayed),
+    ],
+    HomeSection.account => const [AccountFeedSection()],
+    HomeSection.mixes => const [YourMixesSection()],
+    HomeSection.favoriteArtists => const [FavoriteArtistsSection()],
+    HomeSection.artistsForYou => const [ArtistsForYouSection()],
+    HomeSection.madeForYou => _carouselSection(
+      feed,
+      'Made for You',
+      _unblocked(feed.quickPicks, blocklist),
+      'Made for you',
+      onSeeAll: () => _open(
+        SongFeedScreen(
+          title: 'Made for You',
+          queueLabel: 'Made for you',
+          initial: _unblocked(feed.quickPicks, blocklist),
+          loader: () => RecommendationEngineService().getQuickPicks(
+            limit: MadeForYouPlanner.pageLimit,
           ),
-        ],
-        HomeSection.keepListening => [
-          KeepListeningSection(lastPlayed: feed.lastPlayed),
-        ],
-        HomeSection.account => const [AccountFeedSection()],
-        HomeSection.mixes => const [YourMixesSection()],
-        HomeSection.favoriteArtists => const [FavoriteArtistsSection()],
-        HomeSection.artistsForYou => const [ArtistsForYouSection()],
-        HomeSection.madeForYou => _carouselSection(
-          feed,
-          'Made for You',
-          feed.quickPicks,
-          'Made for you',
-          onSeeAll: () => _open(
-            SongFeedScreen(
-              title: 'Made for You',
-              queueLabel: 'Made for you',
-              initial: feed.quickPicks,
-              loader: () => RecommendationEngineService().getQuickPicks(
-                limit: MadeForYouPlanner.pageLimit,
-              ),
-              emptyMessage:
-                  'Play a few songs and picks made for you show up here.',
-            ),
-          ),
+          emptyMessage:
+              'Play a few songs and picks made for you show up here.',
         ),
-        HomeSection.playlists => const [HomePlaylistsSection()],
-        HomeSection.trending => _carouselSection(
-          feed,
-          'Trending Now',
-          feed.trending,
-          'Trending now',
-          onSeeAll: () => _open(
-            SongFeedScreen(
-              title: 'Trending Now',
-              queueLabel: 'Trending now',
-              initial: feed.trending,
-              loader: () => MusicService().getTrendingTracks(
-                limit: TrendingSongs.pageLimit,
-              ),
-              emptyMessage: 'Nothing is trending right now.',
-            ),
+      ),
+    ),
+    HomeSection.playlists => const [HomePlaylistsSection()],
+    HomeSection.trending => _carouselSection(
+      feed,
+      'Trending Now',
+      _unblocked(feed.trending, blocklist),
+      'Trending now',
+      onSeeAll: () => _open(
+        SongFeedScreen(
+          title: 'Trending Now',
+          queueLabel: 'Trending now',
+          initial: _unblocked(feed.trending, blocklist),
+          loader: () => MusicService().getTrendingTracks(
+            limit: TrendingSongs.pageLimit,
           ),
+          emptyMessage: 'Nothing is trending right now.',
         ),
-        HomeSection.community => const [CommunityPlaylistsSection()],
-        HomeSection.moods => [
-          HomeSectionTitle(
-            'Moods & Moments',
-            onSeeAll: () => _open(const MoodsScreen()),
-          ),
-          const SizedBox(height: 12),
-          const MoodGrid(),
-          const SizedBox(height: 32),
-        ],
-        HomeSection.fresh => _carouselSection(
-          feed,
-          'Fresh Finds',
-          feed.fresh,
-          'Fresh finds',
-          onSeeAll: () => _open(
-            SongFeedScreen(
-              title: 'Fresh Finds',
-              queueLabel: 'Fresh finds',
-              initial: feed.fresh,
-              loader: () =>
-                  RecommendationEngineService().getNewReleases(limit: 40),
-              emptyMessage: 'No new releases found right now.',
-            ),
-          ),
+      ),
+    ),
+    HomeSection.community => const [CommunityPlaylistsSection()],
+    HomeSection.moods => [
+      HomeSectionTitle(
+        'Moods & Moments',
+        onSeeAll: () => _open(const MoodsScreen()),
+      ),
+      const SizedBox(height: 12),
+      const MoodGrid(),
+      const SizedBox(height: 32),
+    ],
+    HomeSection.fresh => _carouselSection(
+      feed,
+      'Fresh Finds',
+      _unblocked(feed.fresh, blocklist),
+      'Fresh finds',
+      onSeeAll: () => _open(
+        SongFeedScreen(
+          title: 'Fresh Finds',
+          queueLabel: 'Fresh finds',
+          initial: _unblocked(feed.fresh, blocklist),
+          loader: () =>
+              RecommendationEngineService().getNewReleases(limit: 40),
+          emptyMessage: 'No new releases found right now.',
         ),
-      };
+      ),
+    ),
+  };
 
   /// Opens a "See all" page over Home.
   void _open(Widget page) {

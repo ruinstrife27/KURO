@@ -1,3 +1,4 @@
+import '../models/blocked_content.dart';
 import '../models/song_model.dart';
 import 'artist_key.dart';
 import 'artist_recommender.dart';
@@ -50,10 +51,26 @@ class HomeExtrasRules {
     required List<SongModel> history,
     Map<String, int> skips = const {},
     int limit = mixLimit,
+    BlocklistSnapshot? blocklist,
   }) {
-    final taste = TasteProfile.fromLibrary(favorites: favorites, history: history, skips: skips);
-    final seeds = ArtistRecommender.pickSeeds(favorites: favorites, history: history, taste: taste);
-    final songs = [...history, ...favorites];
+    final allowedFavorites = blocklist == null || blocklist.isEmpty
+        ? favorites
+        : [for (final s in favorites) if (!blocklist.isSongBlocked(s)) s];
+    final allowedHistory = blocklist == null || blocklist.isEmpty
+        ? history
+        : [for (final s in history) if (!blocklist.isSongBlocked(s)) s];
+    final taste = TasteProfile.fromLibrary(
+      favorites: allowedFavorites,
+      history: allowedHistory,
+      skips: skips,
+    );
+    final seeds = ArtistRecommender.pickSeeds(
+      favorites: allowedFavorites,
+      history: allowedHistory,
+      taste: taste,
+      blocklist: blocklist,
+    );
+    final songs = [...allowedHistory, ...allowedFavorites];
     final mixes = <ArtistMix>[];
     for (final seed in seeds) {
       if (mixes.length >= limit) break;

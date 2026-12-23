@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../../models/blocked_content.dart';
 import '../../providers/account_feed_provider.dart';
+import '../../providers/library_provider.dart';
 import '../../services/yt_music_home_parser.dart';
 import 'home_section_title.dart';
 import 'home_track_carousel.dart';
@@ -18,10 +20,28 @@ class AccountFeedSection extends StatelessWidget {
       (feed) => feed.shelves,
     );
     if (shelves.isEmpty) return const SizedBox.shrink();
+    final blocked =
+        context.select<LibraryProvider?, BlocklistSnapshot?>(
+          (l) => l?.blocklist,
+        ) ??
+        BlocklistSnapshot.empty;
+    final filtered = [
+      for (final shelf in shelves)
+        (
+          title: shelf.title,
+          songs: blocked.isEmpty
+              ? shelf.songs
+              : [
+                  for (final s in shelf.songs)
+                    if (!blocked.isSongBlocked(s)) s,
+                ],
+        ),
+    ].where((s) => s.songs.isNotEmpty).toList();
+    if (filtered.isEmpty) return const SizedBox.shrink();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        for (final shelf in shelves) ...[
+        for (final shelf in filtered) ...[
           HomeSectionTitle(
             shelf.title,
             onSeeAll: () => Navigator.of(context).push(

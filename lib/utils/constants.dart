@@ -34,6 +34,8 @@ class AppConstants {
   static const String keySkipMemory = 'kuro_skip_memory';
   static const String keyArtistIds = 'kuro_artist_ids';
   static const String keyFollowedArtists = 'kuro_followed_artists';
+  static const String keyBlockedArtists = 'kuro_blocked_artists';
+  static const String keyBlockedSongs = 'kuro_blocked_songs';
   static const String keyArtistSuggestions = 'kuro_artist_suggestions';
   static const String keyPriorityCards = 'kuro_priority_cards';
   static const String keyLyricsPrefs = 'kuro_lyrics_prefs';

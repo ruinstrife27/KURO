@@ -200,6 +200,7 @@ class RecommendationEngineService {
     final favorites = await _storageService.loadFavorites();
     final profile = await _storageService.loadOnboardingProfile();
     final counts = await _storageService.loadPlayCounts();
+    final blocklist = await _storageService.loadBlocklist();
 
     final seeds = MadeForYouPlanner.pickSeeds(
       history: history,
@@ -208,11 +209,13 @@ class RecommendationEngineService {
       playCount: counts.countOf,
       random: _random,
       count: wide ? MadeForYouPlanner.seedCount * 2 : MadeForYouPlanner.seedCount,
+      blocklist: blocklist,
     );
     final exclude = {
       for (final seed in seeds) seed.id,
       for (final song in history.take(MadeForYouPlanner.justHeard)) song.id,
       for (final song in favorites) song.id,
+      ...blocklist.songIds,
     };
 
     var picks = const <SongModel>[];
@@ -224,6 +227,7 @@ class RecommendationEngineService {
         isUsable: _isUsable,
         max: limit,
         perArtist: wide ? MadeForYouPlanner.perArtistCap + 1 : MadeForYouPlanner.perArtistCap,
+        blocklist: blocklist,
       );
     }
 
@@ -236,6 +240,7 @@ class RecommendationEngineService {
           exclude: exclude,
           isUsable: _isUsable,
           max: limit,
+          blocklist: blocklist,
         );
       }
     }
@@ -339,10 +344,14 @@ class RecommendationEngineService {
   /// [limit] is 8 for the Home row. A longer page also asks a second search so
   /// there is enough to fill it, and takes a few songs at most from one artist.
   Future<List<SongModel>> getNewReleases({int limit = 8}) async {
+    final blocklist = await _storageService.loadBlocklist();
     if (limit <= 8) {
       try {
         final releases = await _search('new music releases 2026');
-        return releases.where(_isUsable).take(limit).toList();
+        return releases
+            .where((s) => _isUsable(s) && !blocklist.isSongBlocked(s))
+            .take(limit)
+            .toList();
       } catch (_) {
         return [];
       }
@@ -356,6 +365,7 @@ class RecommendationEngineService {
       isUsable: _isUsable,
       max: limit,
       perArtist: 3,
+      blocklist: blocklist,
     );
   }
 
@@ -371,13 +381,16 @@ class RecommendationEngineService {
     );
 
     final queueIds = currentQueue.map((s) => s.id).toSet();
+    final blocklist = await _storageService.loadBlocklist();
     final candidatePool = <SongModel>[];
 
     // 1. Try querying similar tracks from current artist
     try {
       final similarTracks = await _musicService.searchSongs('${currentSong.artist} similar music');
       for (final t in similarTracks) {
-        if (!queueIds.contains(t.id) && t.id != currentSong.id) {
+        if (!queueIds.contains(t.id) &&
+            t.id != currentSong.id &&
+            !blocklist.isSongBlocked(t)) {
           candidatePool.add(t);
         }
       }
@@ -392,7 +405,9 @@ class RecommendationEngineService {
       final combined = [...favorites, ...history];
 
       for (final s in combined) {
-        if (!queueIds.contains(s.id) && s.id != currentSong.id) {
+        if (!queueIds.contains(s.id) &&
+            s.id != currentSong.id &&
+            !blocklist.isSongBlocked(s)) {
           candidatePool.add(s);
         }
       }
@@ -401,7 +416,9 @@ class RecommendationEngineService {
     // 3. Fallback to curated tracks not currently in queue
     if (candidatePool.isEmpty) {
       for (final s in MusicService().curatedTracks) {
-        if (!queueIds.contains(s.id) && s.id != currentSong.id) {
+        if (!queueIds.contains(s.id) &&
+            s.id != currentSong.id &&
+            !blocklist.isSongBlocked(s)) {
           candidatePool.add(s);
         }
       }
@@ -410,15 +427,19 @@ class RecommendationEngineService {
     // 4. If all curated tracks are in queue, pick any curated track other than currentSong
     if (candidatePool.isEmpty) {
       for (final s in MusicService().curatedTracks) {
-        if (s.id != currentSong.id) {
+        if (s.id != currentSong.id && !blocklist.isSongBlocked(s)) {
           candidatePool.add(s);
         }
       }
     }
 
-    // 5. Ultimate fallback: if only 1 song exists, return it
+    // 5. Ultimate fallback: if only 1 unblocked song exists, return it
     if (candidatePool.isEmpty && MusicService().curatedTracks.isNotEmpty) {
-      candidatePool.add(MusicService().curatedTracks.first);
+      final fallback = MusicService()
+          .curatedTracks
+          .where((s) => !blocklist.isSongBlocked(s))
+          .firstOrNull;
+      if (fallback != null) candidatePool.add(fallback);
     }
 
     if (candidatePool.isNotEmpty) {
