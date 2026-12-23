@@ -1,6 +1,7 @@
 import '../models/artist_hit.dart';
 import '../models/artist_profile.dart';
 import '../models/artist_suggestion.dart';
+import '../models/blocked_content.dart';
 import '../models/followed_artist.dart';
 import '../models/song_model.dart';
 import 'artist_key.dart';
@@ -70,6 +71,7 @@ class ArtistDiscoveryService {
     required Iterable<SongModel> history,
     Iterable<FollowedArtist> followed = const [],
     int rotation = 0,
+    BlocklistSnapshot? blocklist,
   }) {
     final taste = _taste(favorites, history, followed, const {});
     return ArtistRecommender.signature(
@@ -79,6 +81,7 @@ class ArtistDiscoveryService {
         taste: taste,
         followed: followed,
         rotation: rotation,
+        blocklist: blocklist,
       ),
     );
   }
@@ -92,8 +95,15 @@ class ArtistDiscoveryService {
     required Iterable<SongModel> favorites,
     required Iterable<SongModel> history,
     Iterable<FollowedArtist> followed = const [],
+    BlocklistSnapshot? blocklist,
   }) {
-    final base = tasteSignature(favorites: favorites, history: history, followed: followed, rotation: _rotation);
+    final base = tasteSignature(
+      favorites: favorites,
+      history: history,
+      followed: followed,
+      rotation: _rotation,
+      blocklist: blocklist,
+    );
     return priority.isEmpty ? base : '$base#p${PriorityArtists.bucket(history.length + favorites.length)}';
   }
 
@@ -125,6 +135,7 @@ class ArtistDiscoveryService {
     final plays = history.length + favorites.length;
     final boosts = priority.isEmpty ? const <String, double>{} : PriorityArtists.boostsByKey(plays, list: priority);
     final skips = (await _storage.loadSkipMemory()).activeCounts(_clock());
+    final blocklist = await _storage.loadBlocklist();
     final taste = _taste(favorites, history, followed, skips);
 
     final similar = withoutKnown(
@@ -136,12 +147,14 @@ class ArtistDiscoveryService {
         boosts: boosts,
         plays: plays,
         force: force,
+        blocklist: blocklist,
       ),
       favorites: favorites,
       history: history,
       followed: followed,
+      blocklist: blocklist,
     );
-    return _withFill(similar, boosts, plays, taste, followed);
+    return _withFill(similar, boosts, plays, taste, followed, blocklist);
   }
 
   /// More artists than [load] gave, for "Find more artists": the artists
@@ -157,6 +170,7 @@ class ArtistDiscoveryService {
     Iterable<FollowedArtist> followed = const [],
   }) async {
     final taste = _taste(favorites, history, followed, const {});
+    final blocklist = await _storage.loadBlocklist();
     final haveIds = {for (final s in current) s.browseId};
     final haveKeys = {for (final s in current) primaryArtistKey(s.name)};
     final followedKeys = {for (final a in followed) primaryArtistKey(a.name)};
@@ -167,19 +181,21 @@ class ArtistDiscoveryService {
           !haveIds.contains(browseId) &&
           !haveKeys.contains(key) &&
           !followedKeys.contains(key) &&
+          !blocklist.isArtistBlocked(name: name, browseId: browseId) &&
           (taste.artistAffinity[key] ?? 0) < weights.knownCutoff;
     }
 
     // 1. Who is similar to the suggestions themselves.
     final seeds = [
       for (final s in current.where((s) => s.topic == null).take(expandSeeds))
-        ListenedArtist(
-          key: primaryArtistKey(s.name),
-          name: s.name,
-          songId: '',
-          weight: relatedWeight,
-          browseId: s.browseId,
-        ),
+        if (!blocklist.isArtistBlocked(name: s.name, browseId: s.browseId))
+          ListenedArtist(
+            key: primaryArtistKey(s.name),
+            name: s.name,
+            songId: '',
+            weight: relatedWeight,
+            browseId: s.browseId,
+          ),
     ];
     final similarBySeed = <String, List<SimilarArtist>>{};
     await Future.wait([for (final seed in seeds) _similarOfSuggestion(seed, similarBySeed)]);
@@ -189,6 +205,7 @@ class ArtistDiscoveryService {
         similarBySeed: similarBySeed,
         taste: taste,
         weights: weights,
+        blocklist: blocklist,
       ))
         if (isNew(s.browseId, s.name)) s.asRelated(),
     ].take(maxRelated).toList();
@@ -270,12 +287,17 @@ class ArtistDiscoveryService {
     required Iterable<SongModel> favorites,
     required Iterable<SongModel> history,
     Iterable<FollowedArtist> followed = const [],
+    BlocklistSnapshot? blocklist,
   }) {
     if (suggestions.isEmpty) return suggestions;
     final taste = _taste(favorites, history, followed, const {});
     final kept = [
       for (final s in suggestions)
-        if ((taste.artistAffinity[primaryArtistKey(s.name)] ?? 0) < weights.knownCutoff) s,
+        if ((taste.artistAffinity[primaryArtistKey(s.name)] ?? 0) <
+                weights.knownCutoff &&
+            !(blocklist?.isArtistBlocked(name: s.name, browseId: s.browseId) ??
+                false))
+          s,
     ];
     return kept.length == suggestions.length ? suggestions : kept;
   }
@@ -286,6 +308,7 @@ class ArtistDiscoveryService {
     int plays,
     TasteProfile taste,
     Iterable<FollowedArtist> followed,
+    BlocklistSnapshot blocklist,
   ) async {
     if (boosts.isEmpty) return similar;
     final left = {
@@ -293,8 +316,12 @@ class ArtistDiscoveryService {
       for (final a in followed) primaryArtistKey(a.name),
       for (final e in taste.artistAffinity.entries)
         if (e.value >= weights.knownCutoff) e.key,
+      ...blocklist.artistKeys,
     };
-    final fill = await _priorityCards(plays: plays, exclude: left);
+    final fill = [
+      for (final c in await _priorityCards(plays: plays, exclude: left))
+        if (!blocklist.isArtistBlocked(name: c.name, browseId: c.browseId)) c,
+    ];
     return PriorityArtists.blend(similar, fill, limit: weights.limit);
   }
 
@@ -307,6 +334,7 @@ class ArtistDiscoveryService {
     required Map<String, double> boosts,
     required int plays,
     required bool force,
+    required BlocklistSnapshot blocklist,
   }) async {
     final seeds = ArtistRecommender.pickSeeds(
       favorites: favorites,
@@ -315,6 +343,7 @@ class ArtistDiscoveryService {
       followed: followed,
       weights: weights,
       rotation: _rotation,
+      blocklist: blocklist,
     );
     if (seeds.isEmpty) return const [];
 
@@ -323,7 +352,12 @@ class ArtistDiscoveryService {
         : '${ArtistRecommender.signature(seeds)}#p${PriorityArtists.bucket(plays)}';
     final saved = await _storage.loadArtistSuggestions();
     final fresh = saved != null && saved.signature == signature && _clock().difference(saved.savedAt) < cacheTtl;
-    if (!force && fresh) return saved.items;
+    if (!force && fresh) {
+      return [
+        for (final s in saved.items)
+          if (!blocklist.isArtistBlocked(name: s.name, browseId: s.browseId)) s,
+      ];
+    }
 
     final ids = await _storage.loadArtistIds();
     final similarBySeed = <String, List<SimilarArtist>>{};
@@ -333,7 +367,10 @@ class ArtistDiscoveryService {
 
     if (similarBySeed.isEmpty) {
       DebugLogService().network('ArtistDiscovery', 'No similar-artist lists could be fetched');
-      return saved?.items ?? const [];
+      return [
+        for (final s in (saved?.items ?? const <ArtistSuggestion>[]))
+          if (!blocklist.isArtistBlocked(name: s.name, browseId: s.browseId)) s,
+      ];
     }
 
     await _storage.saveArtistIds(ids);
@@ -343,6 +380,7 @@ class ArtistDiscoveryService {
       taste: taste,
       weights: weights,
       boosts: boosts,
+      blocklist: blocklist,
     );
     await _storage.saveArtistSuggestions(
       ArtistSuggestionCache(signature: signature, savedAt: _clock(), items: items),

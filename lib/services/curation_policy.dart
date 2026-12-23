@@ -32,6 +32,8 @@ class CurationPolicy {
     this.officialOnly = true,
     this.dropAlternateVersions = true,
     this.avoidIds = const {},
+    this.blockedSongIds = const {},
+    this.blockedArtistKeys = const {},
   });
 
   /// Queue length to aim for, seed included.
@@ -59,6 +61,13 @@ class CurationPolicy {
   /// ago, so a radio does not hand it straight back.
   final Set<String> avoidIds;
 
+  /// Songs the listener explicitly blocked ("Don't play this song").
+  final Set<String> blockedSongIds;
+
+  /// Normalized artist keys the listener explicitly blocked ("Don't play this
+  /// artist"), checked across lead, co-credited, and featured artists.
+  final Set<String> blockedArtistKeys;
+
   /// The steps to try, in order, when the queue is short.
   List<CurationStep> get ladder => [
         const CurationStep(CurationLevel.strict),
@@ -68,14 +77,22 @@ class CurationPolicy {
         CurationStep(officialOnly ? CurationLevel.standard : CurationLevel.lenient, extraPerArtist: 2),
       ];
 
-  CurationPolicy copyWith({int? targetSize, bool? officialOnly, Set<String>? avoidIds}) => CurationPolicy(
-        targetSize: targetSize ?? this.targetSize,
-        minDuration: minDuration,
-        maxDuration: maxDuration,
-        maxPerArtist: maxPerArtist,
-        maxFromSeedArtist: maxFromSeedArtist,
-        officialOnly: officialOnly ?? this.officialOnly,
-        dropAlternateVersions: dropAlternateVersions,
-        avoidIds: avoidIds ?? this.avoidIds,
-      );
+  CurationPolicy copyWith({
+    int? targetSize,
+    bool? officialOnly,
+    Set<String>? avoidIds,
+    Set<String>? blockedSongIds,
+    Set<String>? blockedArtistKeys,
+  }) => CurationPolicy(
+    targetSize: targetSize ?? this.targetSize,
+    minDuration: minDuration,
+    maxDuration: maxDuration,
+    maxPerArtist: maxPerArtist,
+    maxFromSeedArtist: maxFromSeedArtist,
+    officialOnly: officialOnly ?? this.officialOnly,
+    dropAlternateVersions: dropAlternateVersions,
+    avoidIds: avoidIds ?? this.avoidIds,
+    blockedSongIds: blockedSongIds ?? this.blockedSongIds,
+    blockedArtistKeys: blockedArtistKeys ?? this.blockedArtistKeys,
+  );
 }

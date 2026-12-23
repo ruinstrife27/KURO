@@ -75,16 +75,26 @@ class _HomeHeroState extends State<HomeHero> with WidgetsBindingObserver {
         .select<PlayerProvider, ({SongModel? song, bool active})>(
           (p) => (song: p.currentSong, active: p.isPlaying || p.isLoading),
         );
-    final recent = context.select<LibraryProvider, SongModel?>(
-      (l) => l.history.firstOrNull,
-    );
+    final library = context.watch<LibraryProvider>();
+    final blocked = library.blocklist;
+    final recent = library.history
+        .where((s) => !blocked.isSongBlocked(s))
+        .firstOrNull;
+    final currentUnblocked =
+        state.song != null && !blocked.isSongBlocked(state.song!)
+        ? state.song
+        : null;
+    final lastUnblocked =
+        widget.lastPlayed != null && !blocked.isSongBlocked(widget.lastPlayed!)
+        ? widget.lastPlayed
+        : null;
 
     // Music playing or loading spends the offer for this visit.
     if (state.active) _offered = false;
 
     final song = HomeFeedRules.heroSong(
-      current: state.song,
-      lastPlayed: widget.lastPlayed,
+      current: currentUnblocked,
+      lastPlayed: lastUnblocked,
       mostRecentHistory: recent,
     );
     final wanted = HomeFeedRules.heroWanted(

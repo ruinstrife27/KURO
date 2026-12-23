@@ -1,5 +1,6 @@
 import '../models/artist_profile.dart';
 import '../models/artist_suggestion.dart';
+import '../models/blocked_content.dart';
 import '../models/followed_artist.dart';
 import '../models/song_model.dart';
 import 'artist_key.dart';
@@ -52,15 +53,25 @@ class ArtistRecommender {
     Iterable<FollowedArtist> followed = const [],
     ArtistRecommendWeights weights = const ArtistRecommendWeights(),
     int rotation = 0,
+    BlocklistSnapshot? blocklist,
   }) {
     final firstSong = <String, SongModel>{};
     for (final song in [...history, ...favorites]) {
+      if (blocklist != null && blocklist.isSongBlocked(song)) continue;
       final key = primaryArtistKey(song.artist);
       if (key.isEmpty) continue;
+      if (blocklist != null && blocklist.isArtistKeyBlocked(key)) continue;
       firstSong.putIfAbsent(key, () => song);
     }
     final followedByKey = <String, FollowedArtist>{};
     for (final artist in followed) {
+      if (blocklist != null &&
+          blocklist.isArtistBlocked(
+            name: artist.name,
+            browseId: artist.browseId,
+          )) {
+        continue;
+      }
       final key = primaryArtistKey(artist.name);
       if (key.isEmpty) continue;
       followedByKey.putIfAbsent(key, () => artist);
@@ -68,6 +79,7 @@ class ArtistRecommender {
 
     final order = [...firstSong.keys, ...followedByKey.keys.where((k) => !firstSong.containsKey(k))];
     bool eligible(String key) =>
+        !(blocklist?.isArtistKeyBlocked(key) ?? false) &&
         (taste.artistAffinity[key] ?? 0) >= weights.minSeedAffinity &&
         (taste.artistSkips[key] ?? 0) < weights.maxCountedSkips;
     int byStrength(String a, String b) {
@@ -79,6 +91,7 @@ class ArtistRecommender {
     final recent = <String>[];
     for (final song in history) {
       if (recent.length >= weights.recentSeedCount) break;
+      if (blocklist != null && blocklist.isSongBlocked(song)) continue;
       final key = primaryArtistKey(song.artist);
       if (key.isEmpty || recent.contains(key) || !eligible(key)) continue;
       recent.add(key);
@@ -143,6 +156,7 @@ class ArtistRecommender {
     required TasteProfile taste,
     ArtistRecommendWeights weights = const ArtistRecommendWeights(),
     Map<String, double> boosts = const {},
+    BlocklistSnapshot? blocklist,
   }) {
     final seedKeys = {for (final s in seeds) s.key};
     final byId = <String, _Candidate>{};
@@ -151,8 +165,16 @@ class ArtistRecommender {
       final similar = similarBySeed[seed.key] ?? const [];
       for (var position = 0; position < similar.length; position++) {
         final artist = similar[position];
+        if (blocklist != null &&
+            blocklist.isArtistBlocked(
+              name: artist.name,
+              browseId: artist.browseId,
+            )) {
+          continue;
+        }
         final key = primaryArtistKey(artist.name);
         if (key.isEmpty || seedKeys.contains(key)) continue;
+        if (blocklist != null && blocklist.isArtistKeyBlocked(key)) continue;
         if ((taste.artistAffinity[key] ?? 0) >= weights.knownCutoff) continue;
 
         final candidate = byId.putIfAbsent(artist.browseId, () => _Candidate(artist, key));

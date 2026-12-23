@@ -1,5 +1,6 @@
 import 'dart:math';
 
+import '../models/blocked_content.dart';
 import '../models/onboarding_profile.dart';
 import '../models/song_model.dart';
 import 'artist_key.dart';
@@ -44,11 +45,13 @@ class MadeForYouPlanner {
     List<SongModel> mostPlayed = const [],
     int Function(String songId)? playCount,
     int count = seedCount,
+    BlocklistSnapshot? blocklist,
   }) {
     final weight = <String, double>{};
     final song = <String, SongModel>{};
     void add(SongModel s, double w) {
       if (s.id.isEmpty || s.title.trim().isEmpty) return;
+      if (blocklist != null && blocklist.isSongBlocked(s)) return;
       weight[s.id] = (weight[s.id] ?? 0) + w;
       song.putIfAbsent(s.id, () => s);
     }
@@ -120,6 +123,7 @@ class MadeForYouPlanner {
     bool Function(SongModel song)? isUsable,
     int max = limit,
     int perArtist = perArtistCap,
+    BlocklistSnapshot? blocklist,
   }) {
     final picks = <SongModel>[];
     final seen = {...exclude};
@@ -131,6 +135,7 @@ class MadeForYouPlanner {
         if (i >= source.length) continue;
         final song = source[i];
         if (song.id.isEmpty || seen.contains(song.id)) continue;
+        if (blocklist != null && blocklist.isSongBlocked(song)) continue;
         if (isUsable != null && !isUsable(song)) continue;
         final key = primaryArtistKey(song.artist);
         if ((perKey[key] ?? 0) >= perArtist) continue;

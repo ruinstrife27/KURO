@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 
 import '../../models/playlist_model.dart';
 import '../../models/song_model.dart';
+import '../../providers/library_provider.dart';
 import '../../providers/player_provider.dart';
 import '../../services/recommendation_engine_service.dart';
 import '../widgets/liquid_glass_toast.dart';
@@ -71,8 +72,21 @@ Future<void> playSmartShuffle(
   Future<List<SongModel>> Function(String songId)? radio,
   math.Random? random,
 }) async {
-  final songs = playlist.songs;
-  if (songs.isEmpty) return;
+  final blocked = context.read<LibraryProvider?>()?.blocklist;
+  final songs = [
+    for (final s in playlist.songs)
+      if (blocked == null || !blocked.isSongBlocked(s)) s,
+  ];
+  if (songs.isEmpty) {
+    if (playlist.songs.isNotEmpty) {
+      LiquidGlassToast.show(
+        context,
+        message: 'Every song in this playlist is blocked',
+        icon: Icons.block_rounded,
+      );
+    }
+    return;
+  }
   final player = context.read<PlayerProvider>();
   final dice = random ?? math.Random();
   final find = radio ?? RecommendationEngineService().radioFor;
@@ -85,7 +99,13 @@ Future<void> playSmartShuffle(
   final found = <SongModel>[];
   for (final seed in SmartShuffle.seeds(songs, dice)) {
     try {
-      found.addAll((await find(seed.id)).where((s) => s.id != seed.id));
+      found.addAll(
+        (await find(seed.id)).where(
+          (s) =>
+              s.id != seed.id &&
+              (blocked == null || !blocked.isSongBlocked(s)),
+        ),
+      );
     } catch (_) {
       // That radio is skipped.
     }

@@ -43,13 +43,19 @@ class _QuickPicksSectionState extends State<QuickPicksSection> {
     if (old.offline != widget.offline) _picks = const [];
   }
 
-  List<SongModel> _pickFrom(LibraryProvider l) => QuickPicksRules.pick(
-    mostPlayed: l.topPlayed(QuickPicksRules.count * 2),
-    recent: l.history.take(QuickPicksRules.count * 4).toList(),
-    leaveOut: widget.leaveOut?.id,
-    downloaded: widget.offline ? l.downloadedSongIds.toSet() : null,
-    fill: widget.offline ? l.downloadedSongs : const [],
-  );
+  List<SongModel> _pickFrom(LibraryProvider l) {
+    final blocked = l.blocklist;
+    List<SongModel> filter(Iterable<SongModel> list) => blocked.isEmpty
+        ? list.toList()
+        : [for (final s in list) if (!blocked.isSongBlocked(s)) s];
+    return QuickPicksRules.pick(
+      mostPlayed: filter(l.topPlayed(QuickPicksRules.count * 2)),
+      recent: filter(l.history.take(QuickPicksRules.count * 4)),
+      leaveOut: widget.leaveOut?.id,
+      downloaded: widget.offline ? l.downloadedSongIds.toSet() : null,
+      fill: widget.offline ? filter(l.downloadedSongs) : const [],
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -60,11 +66,13 @@ class _QuickPicksSectionState extends State<QuickPicksSection> {
     );
     if (_picks.isEmpty) {
       _picks = _pickFrom(library);
-    } else if (widget.offline) {
-      // A download removed meanwhile cannot be played offline any more.
+    } else {
+      final blocked = library.blocklist;
       final kept = [
         for (final s in _picks)
-          if (library.downloadedSongIds.contains(s.id)) s,
+          if ((!widget.offline || library.downloadedSongIds.contains(s.id)) &&
+              !blocked.isSongBlocked(s))
+            s,
       ];
       if (kept.length != _picks.length) {
         _picks = kept.length < QuickPicksRules.minimum

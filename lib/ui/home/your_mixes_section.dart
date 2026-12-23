@@ -32,6 +32,7 @@ class _YourMixesSectionState extends State<YourMixesSection>
       favorites: library.favorites,
       history: library.history,
       skips: skipCounts,
+      blocklist: library.blocklist,
     );
     if (mixes.isEmpty) return const SizedBox.shrink();
 

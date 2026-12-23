@@ -52,6 +52,8 @@ class LibraryBackup {
     AppConstants.keyHistory,
     AppConstants.keyHistoryPlayedAt,
     AppConstants.keyFollowedArtists,
+    AppConstants.keyBlockedArtists,
+    AppConstants.keyBlockedSongs,
     AppConstants.keyArtistIds,
     AppConstants.keyListeningStats,
     AppConstants.keyPlayCounts,

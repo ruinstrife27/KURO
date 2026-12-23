@@ -233,6 +233,7 @@ class KuroMusicApp extends StatelessWidget {
               ..onSongPlayed = ((song) =>
                   library.addToHistory(song, queueLabel: player.queueLabel))
               ..isSongDownloaded = ((id) => library.downloadedSongIds.contains(id))
+              ..isSongBlocked = library.isSongBlocked
               ..onListenedTo = (listened, song) {
                 library.addListened(
                   listened,

@@ -38,9 +38,12 @@ class CuratedRadioSource implements RadioQueueSource, TargetedRadioSource {
         ),
         policy: () async {
           final storage = StorageService();
+          final blocklist = await storage.loadBlocklist();
           return CurationPolicy(
             targetSize: await storage.getRadioTargetSize(),
             officialOnly: await storage.getRadioOfficialOnly(),
+            blockedSongIds: blocklist.songIds,
+            blockedArtistKeys: blocklist.artistKeys,
           );
         },
         taste: () async {

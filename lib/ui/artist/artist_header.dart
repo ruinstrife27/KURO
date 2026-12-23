@@ -26,6 +26,9 @@ class ArtistHeaderDelegate extends SliverPersistentHeaderDelegate {
     this.onAction,
     this.actionLabel = 'More',
     this.actionIcon = Icons.more_horiz_rounded,
+    this.onSecondaryAction,
+    this.secondaryActionLabel = 'Artist options',
+    this.secondaryActionIcon = Icons.more_horiz_rounded,
     this.nameColor = Colors.white,
     this.audienceColor = Colors.white70,
   });
@@ -41,6 +44,11 @@ class ArtistHeaderDelegate extends SliverPersistentHeaderDelegate {
   final VoidCallback? onAction;
   final String actionLabel;
   final IconData actionIcon;
+
+  /// Optional second action button beside [onAction] in the top bar.
+  final VoidCallback? onSecondaryAction;
+  final String secondaryActionLabel;
+  final IconData secondaryActionIcon;
 
   /// The big name and the line under it. White over a picture; a page with no
   /// picture passes its ink colours, since the header then melts into the page.
@@ -191,6 +199,20 @@ class ArtistHeaderDelegate extends SliverPersistentHeaderDelegate {
                               backgroundColor: Colors.black.withOpacity(0.28 * (1 - t)),
                             ),
                           ),
+                        if (onSecondaryAction != null) ...[
+                          if (onAction != null) const SizedBox(width: 4),
+                          IconButton(
+                            tooltip: secondaryActionLabel,
+                            onPressed: onSecondaryAction,
+                            icon: Icon(secondaryActionIcon, color: iconColor),
+                            style: IconButton.styleFrom(
+                              minimumSize: const Size(48, 48),
+                              backgroundColor: Colors.black.withOpacity(
+                                0.28 * (1 - t),
+                              ),
+                            ),
+                          ),
+                        ],
                         const SizedBox(width: 12),
                       ],
                     ),
@@ -211,6 +233,8 @@ class ArtistHeaderDelegate extends SliverPersistentHeaderDelegate {
       imagePath != old.imagePath ||
       (onAction == null) != (old.onAction == null) ||
       actionIcon != old.actionIcon ||
+      (onSecondaryAction == null) != (old.onSecondaryAction == null) ||
+      secondaryActionIcon != old.secondaryActionIcon ||
       audience != old.audience ||
       expandedHeight != old.expandedHeight ||
       topInset != old.topInset ||

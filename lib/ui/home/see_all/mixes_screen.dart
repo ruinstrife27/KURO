@@ -26,6 +26,7 @@ class _MixesScreenState extends State<MixesScreen> with SkipCountsState {
       history: library.history,
       skips: skipCounts,
       limit: HomeExtrasRules.pageMixLimit,
+      blocklist: library.blocklist,
     );
     return SeeAllScaffold(
       title: 'Your mixes',

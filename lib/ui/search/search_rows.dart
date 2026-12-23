@@ -16,6 +16,7 @@ import '../screens/artist_screen.dart';
 import '../screens/playlist_screen.dart';
 import '../widgets/album_art_hero.dart';
 import '../widgets/artist_avatar.dart';
+import '../widgets/block_actions.dart';
 import '../widgets/bouncing_widget.dart';
 import '../widgets/song_quick_actions.dart';
 import '../widgets/song_download_button.dart';
@@ -53,8 +54,10 @@ void openArtistHit(BuildContext context, ArtistHit artist) => openArtist(
 /// Plays a song a search found, with similar songs queued behind it.
 void playSearchSong(BuildContext context, SongModel song) {
   FocusScope.of(context).unfocus();
-  context.read<PlayerProvider>().playFromSearch(song);
-  context.read<LibraryProvider>().addToHistory(song);
+  guardBlockedSongTap(context, song, () {
+    context.read<PlayerProvider>().playFromSearch(song);
+    context.read<LibraryProvider>().addToHistory(song);
+  })();
 }
 
 /// A heading for a group of results, with an optional "See all".
@@ -110,6 +113,9 @@ class SongResultRow extends StatelessWidget {
     final current = context.select<PlayerProvider, bool>(
       (p) => p.currentSong?.id == song.id,
     );
+    final blocked = context.select<LibraryProvider?, bool>(
+      (l) => l?.isSongBlocked(song) ?? false,
+    );
     final line = [
       song.artist,
       if (showAlbum && song.album.isNotEmpty && song.album != song.title)
@@ -125,36 +131,59 @@ class SongResultRow extends StatelessWidget {
           padding: const EdgeInsets.fromLTRB(20, 7, 4, 7),
           child: Row(
             children: [
-              AlbumArtHero(
-                imageUrl: song.thumbnailUrl,
-                size: 56,
-                borderRadius: 6,
-                showShadow: false,
+              Opacity(
+                opacity: blocked ? 0.45 : 1.0,
+                child: AlbumArtHero(
+                  imageUrl: song.thumbnailUrl,
+                  size: 56,
+                  borderRadius: 6,
+                  showShadow: false,
+                ),
               ),
               const SizedBox(width: 14),
               Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      song.title,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: current ? kuro.accent : kuro.ink,
-                        fontSize: 17,
-                        height: 1.15,
-                        fontWeight: FontWeight.w600,
+                child: Opacity(
+                  opacity: blocked ? 0.45 : 1.0,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        song.title,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: current ? kuro.accent : kuro.ink,
+                          fontSize: 17,
+                          height: 1.15,
+                          fontWeight: FontWeight.w600,
+                        ),
                       ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      line,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(color: kuro.inkMuted, fontSize: 14),
-                    ),
-                  ],
+                      const SizedBox(height: 2),
+                      Row(
+                        children: [
+                          if (blocked) ...[
+                            Icon(
+                              Icons.block_rounded,
+                              size: 13,
+                              color: kuro.inkMuted,
+                            ),
+                            const SizedBox(width: 4),
+                          ],
+                          Expanded(
+                            child: Text(
+                              line,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: kuro.inkMuted,
+                                fontSize: 14,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
                 ),
               ),
               if (song.duration > Duration.zero) ...[
@@ -351,16 +380,26 @@ class ArtistResultRow extends StatelessWidget {
   final ArtistHit artist;
 
   @override
-  Widget build(BuildContext context) => _HitRow(
-    leading: ArtistAvatar(
-      name: artist.name,
-      size: 56,
-      imageUrl: artist.photoUrl,
-    ),
-    title: artist.name,
-    lines: ['Artist', artist.audience ?? ''],
-    onTap: () => openArtistHit(context, artist),
-  );
+  Widget build(BuildContext context) {
+    final blocked = context.select<LibraryProvider?, bool>(
+      (l) =>
+          l?.isArtistBlocked(name: artist.name, browseId: artist.browseId) ??
+          false,
+    );
+    return Opacity(
+      opacity: blocked ? 0.5 : 1.0,
+      child: _HitRow(
+        leading: ArtistAvatar(
+          name: artist.name,
+          size: 56,
+          imageUrl: artist.photoUrl,
+        ),
+        title: artist.name,
+        lines: [blocked ? 'Artist · Blocked' : 'Artist', artist.audience ?? ''],
+        onTap: () => openArtistHit(context, artist),
+      ),
+    );
+  }
 }
 
 class AlbumResultRow extends StatelessWidget {

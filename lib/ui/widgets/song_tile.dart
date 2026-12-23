@@ -5,8 +5,10 @@ import 'package:provider/provider.dart';
 import '../../models/song_model.dart';
 import '../../providers/player_provider.dart';
 import '../../providers/library_provider.dart';
+import '../../services/artist_key.dart';
 import '../../utils/formatters.dart';
 import 'album_art_hero.dart';
+import 'block_actions.dart';
 import '../screens/artist_screen.dart';
 import 'liquid_glass_toast.dart';
 import 'download_badge.dart';
@@ -68,6 +70,16 @@ class SongTile extends StatelessWidget {
     final isDownloaded = context.select<LibraryProvider, bool>(
       (l) => l.downloadedSongIds.contains(song.id),
     );
+    final isBlocked = context.select<LibraryProvider, bool>(
+      (l) => l.isSongBlocked(song),
+    );
+    final isSongDirectlyBlocked = context.select<LibraryProvider, bool>(
+      (l) => l.isSongIdBlocked(song.id),
+    );
+    final leadArtist = primaryArtistName(song.artist);
+    final isLeadArtistBlocked = context.select<LibraryProvider, bool>(
+      (l) => leadArtist.isNotEmpty && l.isArtistBlocked(name: leadArtist),
+    );
 
     final theme = Theme.of(context);
     final primary = theme.colorScheme.primary;
@@ -98,19 +110,23 @@ class SongTile extends StatelessWidget {
           : songTapOrPick(
               context,
               song,
-              onTap ??
-                  () {
-                    if (queueContext != null) {
-                      player.playSong(
-                        song,
-                        newQueue: queueContext,
-                        label: queueLabel,
-                      );
-                    } else {
-                      player.playFromSearch(song);
-                    }
-                    library.addToHistory(song);
-                  },
+              guardBlockedSongTap(
+                context,
+                song,
+                onTap ??
+                    () {
+                      if (queueContext != null) {
+                        player.playSong(
+                          song,
+                          newQueue: queueContext,
+                          label: queueLabel,
+                        );
+                      } else {
+                        player.playFromSearch(song);
+                      }
+                      library.addToHistory(song);
+                    },
+              ),
             ),
       onLongPress: selection == null
           ? null
@@ -133,96 +149,114 @@ class SongTile extends StatelessWidget {
         child: Row(
           children: [
             // Album art with current playing equalizer badge
-            Stack(
-              alignment: Alignment.center,
-              children: [
-                AlbumArtHero(
-                  imageUrl: song.thumbnailUrl,
-                  size: 52,
-                  borderRadius: 6,
-                  showShadow: false,
-                ),
-                if (isCurrent)
-                  Container(
-                    width: 52,
-                    height: 52,
-                    decoration: BoxDecoration(
-                      color: Colors.black.withOpacity(0.55),
-                      borderRadius: BorderRadius.circular(6),
-                    ),
-                    child: Center(
-                      child: Icon(
-                        isPlaying ? Icons.equalizer : Icons.pause,
-                        color: primary,
-                        size: 24,
+            Opacity(
+              opacity: isBlocked ? 0.45 : 1.0,
+              child: Stack(
+                alignment: Alignment.center,
+                children: [
+                  AlbumArtHero(
+                    imageUrl: song.thumbnailUrl,
+                    size: 52,
+                    borderRadius: 6,
+                    showShadow: false,
+                  ),
+                  if (isCurrent)
+                    Container(
+                      width: 52,
+                      height: 52,
+                      decoration: BoxDecoration(
+                        color: Colors.black.withOpacity(0.55),
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                      child: Center(
+                        child: Icon(
+                          isPlaying ? Icons.equalizer : Icons.pause,
+                          color: primary,
+                          size: 24,
+                        ),
                       ),
                     ),
-                  ),
-              ],
+                ],
+              ),
             ),
             SizedBox(width: narrow ? 10 : 14),
 
             // Title & Artist
             Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    song.title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      color: isCurrent ? primary : textPrimary,
-                      fontWeight: isCurrent ? FontWeight.w700 : FontWeight.w600,
-                      fontSize: 17,
+              child: Opacity(
+                opacity: isBlocked ? 0.45 : 1.0,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      song.title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: isCurrent ? primary : textPrimary,
+                        fontWeight: isCurrent
+                            ? FontWeight.w700
+                            : FontWeight.w600,
+                        fontSize: 17,
+                      ),
                     ),
-                  ),
-                  const SizedBox(height: 4),
-                  // What fits under the title depends on the room: the artist
-                  // always, the download mark and the length only when there is
-                  // space for them as well.
-                  LayoutBuilder(
-                    builder: (context, line) {
-                      final room = line.maxWidth;
-                      final showMark = room >= 72;
-                      final showLength =
-                          song.duration.inSeconds > 0 && room >= 128;
-                      return Row(
-                        children: [
-                          if (showMark)
-                            if (isDownloaded) ...[
+                    const SizedBox(height: 4),
+                    // What fits under the title depends on the room: the artist
+                    // always, the download mark and the length only when there is
+                    // space for them as well.
+                    LayoutBuilder(
+                      builder: (context, line) {
+                        final room = line.maxWidth;
+                        final showMark = room >= 72;
+                        final showLength =
+                            song.duration.inSeconds > 0 && room >= 128;
+                        return Row(
+                          children: [
+                            if (isBlocked) ...[
                               Icon(
-                                Icons.download_done,
-                                size: 14,
-                                color: primary,
+                                Icons.block_rounded,
+                                size: 13,
+                                color: textMuted,
                               ),
                               const SizedBox(width: 4),
-                            ] else ...[
-                              DownloadBadge(songId: song.id),
-                            ],
-                          Expanded(
-                            child: Text(
-                              note == null
-                                  ? song.artist
-                                  : '${song.artist} · $note',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                color: textSecondary,
-                                fontSize: 14,
+                            ] else if (showMark)
+                              if (isDownloaded) ...[
+                                Icon(
+                                  Icons.download_done,
+                                  size: 14,
+                                  color: primary,
+                                ),
+                                const SizedBox(width: 4),
+                              ] else ...[
+                                DownloadBadge(songId: song.id),
+                              ],
+                            Expanded(
+                              child: Text(
+                                note == null
+                                    ? song.artist
+                                    : '${song.artist} · $note',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  color: textSecondary,
+                                  fontSize: 14,
+                                ),
                               ),
                             ),
-                          ),
-                          if (showLength)
-                            Text(
-                              Formatters.formatDuration(song.duration),
-                              style: TextStyle(color: textMuted, fontSize: 13),
-                            ),
-                        ],
-                      );
-                    },
-                  ),
-                ],
+                            if (showLength)
+                              Text(
+                                Formatters.formatDuration(song.duration),
+                                style: TextStyle(
+                                  color: textMuted,
+                                  fontSize: 13,
+                                ),
+                              ),
+                          ],
+                        );
+                      },
+                    ),
+                  ],
+                ),
               ),
             ),
 
@@ -346,6 +380,53 @@ class SongTile extends StatelessWidget {
                       ],
                     ),
                   ),
+                  PopupMenuItem(
+                    value: 'toggle_block_song',
+                    child: Row(
+                      children: [
+                        Icon(
+                          isSongDirectlyBlocked
+                              ? Icons.check_circle_outline_rounded
+                              : Icons.block_rounded,
+                          size: 18,
+                        ),
+                        const SizedBox(width: 12),
+                        Flexible(
+                          child: Text(
+                            isSongDirectlyBlocked
+                                ? 'Unblock song'
+                                : "Don't play this song",
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (leadArtist.isNotEmpty)
+                    PopupMenuItem(
+                      value: 'toggle_block_artist',
+                      child: Row(
+                        children: [
+                          Icon(
+                            isLeadArtistBlocked
+                                ? Icons.person_add_alt_1_outlined
+                                : Icons.person_off_outlined,
+                            size: 18,
+                          ),
+                          const SizedBox(width: 12),
+                          Flexible(
+                            child: Text(
+                              isLeadArtistBlocked
+                                  ? 'Unblock $leadArtist'
+                                  : "Don't play $leadArtist",
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
                 ],
               ),
             ),
@@ -403,6 +484,24 @@ class SongTile extends StatelessWidget {
           );
         } else {
           await queueSongDownload(context, song, library);
+        }
+        break;
+
+      case 'toggle_block_song':
+        if (library.isSongIdBlocked(song.id)) {
+          await unblockSongWithToast(context, song);
+        } else {
+          await blockSongWithUndo(context, song);
+        }
+        break;
+
+      case 'toggle_block_artist':
+        final lead = primaryArtistName(song.artist);
+        if (lead.isEmpty) break;
+        if (library.isArtistBlocked(name: lead)) {
+          await unblockArtistWithToast(context, name: lead);
+        } else {
+          await blockArtistWithUndo(context, name: lead);
         }
         break;
     }

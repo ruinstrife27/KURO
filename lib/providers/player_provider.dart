@@ -413,8 +413,10 @@ class PlayerProvider extends ChangeNotifier {
         if (_repeatMode != RepeatMode.all) return null;
         index = 0;
       }
-      // Songs that already failed to load are not offered again.
-      if (!_failedIds.contains(list[index].id)) return index;
+      // Songs that already failed to load or are blocked are not offered.
+      if (!_failedIds.contains(list[index].id) && !_isBlocked(list[index])) {
+        return index;
+      }
     }
     return null;
   }
@@ -423,9 +425,16 @@ class PlayerProvider extends ChangeNotifier {
   int? _peekPreviousIndex() {
     final list = _queue;
     if (list.isEmpty) return null;
-    final previous = _currentIndex - 1;
-    if (previous >= 0) return previous;
-    return _repeatMode == RepeatMode.all ? list.length - 1 : null;
+    var index = _currentIndex;
+    for (var step = 0; step < list.length; step++) {
+      index--;
+      if (index < 0) {
+        if (_repeatMode != RepeatMode.all) return null;
+        index = list.length - 1;
+      }
+      if (!_isBlocked(list[index])) return index;
+    }
+    return null;
   }
 
   /// The track that Next would play. Reading this never changes playback
@@ -895,6 +904,12 @@ class PlayerProvider extends ChangeNotifier {
   /// listening to downloads uses no mobile data.
   bool Function(String songId)? isSongDownloaded;
 
+  /// Whether a song is blocked ("Don't play") by song id or artist credit.
+  /// Set by the app from [LibraryProvider].
+  bool Function(SongModel song)? isSongBlocked;
+
+  bool _isBlocked(SongModel song) => isSongBlocked?.call(song) ?? false;
+
   bool _onPhone(SongModel song) =>
       song.isDownloaded || (isSongDownloaded?.call(song.id) ?? false);
 
@@ -1072,6 +1087,11 @@ class PlayerProvider extends ChangeNotifier {
 
   /// Plays [seed] immediately and queues similar songs behind it.
   Future<void> playFromSearch(SongModel seed) async {
+    if (_isBlocked(seed)) {
+      _say('Song is blocked', detail: 'Unblock it first to play.');
+      notifyListeners();
+      return;
+    }
     _userTouchedQueue = true;
     _pendingResumePosition = null;
     _cancelRadio();
@@ -1129,7 +1149,7 @@ class PlayerProvider extends ChangeNotifier {
     final known = _queue.map((s) => s.id).toSet();
     final fresh = [
       for (final song in songs)
-        if (known.add(song.id)) song,
+        if (!_isBlocked(song) && known.add(song.id)) song,
     ];
     if (fresh.isEmpty) return 0;
     if (_isShuffle) {
@@ -1314,10 +1334,20 @@ class PlayerProvider extends ChangeNotifier {
   /// Plays [songs] in random order with shuffle switched on: what the
   /// "Shuffle" buttons on playlists and mood pages do.
   Future<void> playShuffled(List<SongModel> songs, {String? label}) async {
-    if (songs.isEmpty) return;
+    final allowed = [
+      for (final s in songs)
+        if (!_isBlocked(s)) s,
+    ];
+    if (allowed.isEmpty) {
+      if (songs.isNotEmpty) {
+        _say('Nothing to play', detail: 'Every song here is blocked.');
+        notifyListeners();
+      }
+      return;
+    }
     _isShuffle = true;
-    final first = songs[_random.nextInt(songs.length)];
-    await playSong(first, newQueue: songs, label: label);
+    final first = allowed[_random.nextInt(allowed.length)];
+    await playSong(first, newQueue: allowed, label: label);
   }
 
   /// Plays [song]. With [newQueue] the whole list becomes the queue, starting
@@ -1328,20 +1358,42 @@ class PlayerProvider extends ChangeNotifier {
     List<SongModel>? newQueue,
     String? label,
   }) async {
+    if (newQueue == null && _isBlocked(song)) {
+      _say('Song is blocked', detail: 'Unblock it first to play.');
+      notifyListeners();
+      return;
+    }
+    List<SongModel>? filteredQueue;
+    var targetSong = song;
+    if (newQueue != null && newQueue.isNotEmpty) {
+      filteredQueue = [
+        for (final s in newQueue)
+          if (!_isBlocked(s)) s,
+      ];
+      if (filteredQueue.isEmpty) {
+        _say('Nothing to play', detail: 'Every song here is blocked.');
+        notifyListeners();
+        return;
+      }
+      if (_isBlocked(targetSong)) {
+        targetSong = filteredQueue.first;
+      }
+    }
+
     _userTouchedQueue = true;
     _pendingResumePosition = null;
     _cancelRadio();
     _failedIds.clear();
     _radioAddedIds.clear();
-    if (newQueue != null && newQueue.isNotEmpty) {
+    if (filteredQueue != null && filteredQueue.isNotEmpty) {
       final seen = <String>{};
       final list = [
-        for (final s in newQueue)
+        for (final s in filteredQueue)
           if (s.id.isEmpty || seen.add(s.id)) s,
       ];
-      var index = list.indexWhere((s) => s.id == song.id);
+      var index = list.indexWhere((s) => s.id == targetSong.id);
       if (index == -1) {
-        list.insert(0, song);
+        list.insert(0, targetSong);
         index = 0;
       }
       _originalQueue = List.of(list);
@@ -1362,8 +1414,8 @@ class PlayerProvider extends ChangeNotifier {
       _extendWithRadio = !list.every(_onPhone);
     } else {
       // Selecting a single song replaces the queue with just that song.
-      _queue = [song];
-      _originalQueue = [song];
+      _queue = [targetSong];
+      _originalQueue = [targetSong];
       _currentIndex = 0;
       _queueLabel = null;
     }
@@ -1372,6 +1424,105 @@ class PlayerProvider extends ChangeNotifier {
     unawaited(_persistState(positionMsOverride: 0));
     _maybeLoadMore();
     await _loadAndPlayCurrent();
+  }
+
+  /// Removes every blocked song from the active queue. If the currently playing
+  /// song is now blocked, immediately skips to the next unblocked song (or stops
+  /// cleanly when none remain).
+  Future<void> purgeBlockedFromQueue() async {
+    if (_queue.isEmpty) return;
+    final current = currentSong;
+    final currentBlocked = current != null && _isBlocked(current);
+
+    if (!currentBlocked) {
+      var removedAny = false;
+      final kept = <SongModel>[];
+      var nextCurrent = _currentIndex;
+      for (var i = 0; i < _queue.length; i++) {
+        final s = _queue[i];
+        if (i == _currentIndex) {
+          nextCurrent = kept.length;
+          kept.add(s);
+        } else if (!_isBlocked(s)) {
+          kept.add(s);
+        } else {
+          removedAny = true;
+          _radioAddedIds.remove(s.id);
+        }
+      }
+      if (!removedAny) return;
+      _queue = kept;
+      _currentIndex = nextCurrent;
+      _originalQueue.removeWhere((s) => s.id != current?.id && _isBlocked(s));
+      if (_radioSeed != null && _isBlocked(_radioSeed!) && current != null) {
+        _radioSeed = current;
+      }
+      notifyListeners();
+      unawaited(_storageService.saveQueue(_queue));
+      _schedulePersistState();
+      _maybeLoadMore();
+      return;
+    }
+
+    // Current song itself is now blocked: silence immediately, wait for any
+    // in-flight initial radio fill if nothing else is queued yet, then jump to
+    // the first unblocked track after the current position.
+    _flushListening();
+    _silence();
+    final startGen = _playGeneration;
+    final pendingFill = _radioFill;
+    if (pendingFill != null && _queue.every(_isBlocked)) {
+      try {
+        await pendingFill;
+      } catch (_) {}
+      if (_disposed || startGen != _playGeneration) return;
+    }
+
+    SongModel? nextTarget;
+    for (var i = _currentIndex + 1; i < _queue.length; i++) {
+      if (!_isBlocked(_queue[i]) && !_failedIds.contains(_queue[i].id)) {
+        nextTarget = _queue[i];
+        break;
+      }
+    }
+    if (nextTarget == null) {
+      for (var i = 0; i < _currentIndex && i < _queue.length; i++) {
+        if (!_isBlocked(_queue[i]) && !_failedIds.contains(_queue[i].id)) {
+          nextTarget = _queue[i];
+          break;
+        }
+      }
+    }
+
+    final kept = <SongModel>[];
+    for (final s in _queue) {
+      if (!_isBlocked(s)) {
+        kept.add(s);
+      } else {
+        _radioAddedIds.remove(s.id);
+      }
+    }
+    _originalQueue.removeWhere(_isBlocked);
+
+    if (kept.isEmpty || nextTarget == null) {
+      await stop();
+      await clearQueue();
+      return;
+    }
+
+    _queue = kept;
+    final targetIdx = _queue.indexWhere((s) => s.id == nextTarget!.id);
+    _currentIndex = targetIdx < 0 ? 0 : targetIdx;
+    if (_radioSeed != null && _isBlocked(_radioSeed!)) {
+      _radioSeed = _queue[_currentIndex];
+    }
+    _pendingResumePosition = null;
+    final generation = ++_playGeneration;
+    notifyListeners();
+    unawaited(_storageService.saveQueue(_queue));
+    unawaited(_persistState(positionMsOverride: 0));
+    _maybeLoadMore();
+    await _loadAndPlayCurrent(generation: generation);
   }
 
   // ---- Loading a track -----------------------------------------------------
@@ -2623,7 +2774,7 @@ class PlayerProvider extends ChangeNotifier {
           );
         }
         if (startGeneration != _playGeneration) return;
-        if (recommended != null) {
+        if (recommended != null && !_isBlocked(recommended)) {
           final generation = ++_playGeneration;
           _pendingResumePosition = null;
           _queue.add(recommended);

@@ -23,6 +23,7 @@ import '../debug/debug_screen.dart';
 import '../../providers/library_provider.dart';
 import '../settings/about_sheet.dart';
 import '../settings/backup_actions.dart';
+import '../settings/blocked_content_screen.dart';
 import '../settings/update_sheet.dart';
 import '../settings/whats_new_sheet.dart';
 import '../widgets/kuro_loader.dart';
@@ -158,6 +159,11 @@ const _entries = [
   _Entry('Smart radio', SettingsGroup.radio, 'infinite autoplay'),
   _Entry('Official artists only', SettingsGroup.radio, 'radio'),
   _Entry('Taste recommendations', SettingsGroup.radio, 'dynamic quick picks'),
+  _Entry(
+    'Blocked artists & songs',
+    SettingsGroup.radio,
+    'block blocked hidden mute dont play artist song unblock',
+  ),
   _Entry(
     'YouTube Music account',
     SettingsGroup.radio,
@@ -907,6 +913,14 @@ class SettingsGroupPage extends StatelessWidget {
             value: settings.dynamicRecommendationsEnabled,
             onChanged: settings.setDynamicRecommendations,
           ),
+          if (context.watch<LibraryProvider?>() case final library?)
+            SettingsRow(
+              title: 'Blocked artists & songs',
+              icon: Icons.block_rounded,
+              detail: 'Artists and songs KURO skips and hides',
+              value: formatBlockedSummary(library),
+              onTap: () => openBlockedContent(context),
+            ),
         ],
       ),
       // Optional: signing in lets KURO use what YouTube Music recommends to

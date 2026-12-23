@@ -48,6 +48,7 @@ class _FavoriteArtistsScreenState extends State<FavoriteArtistsScreen>
       history: library.history,
       followed: library.followedArtists,
       max: favoriteArtistsPageLimit,
+      blocklist: library.blocklist,
     );
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) fillMissing(artists);

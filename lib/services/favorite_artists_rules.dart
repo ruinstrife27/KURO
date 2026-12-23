@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import '../models/blocked_content.dart';
 import '../models/followed_artist.dart';
 import '../models/listening_stats.dart';
 import '../models/song_model.dart';
@@ -89,12 +90,17 @@ class FavoriteArtistsRules {
     Iterable<SongModel> history = const [],
     Iterable<FollowedArtist> followed = const [],
     int max = limit,
+    BlocklistSnapshot? blocklist,
   }) {
     final plays = <String, int>{};
     final names = <String, String>{};
     for (final t in listened) {
+      if (blocklist != null && blocklist.isArtistBlocked(name: t.name)) {
+        continue;
+      }
       final key = primaryArtistKey(t.name);
       if (key.isEmpty) continue;
+      if (blocklist != null && blocklist.isArtistKeyBlocked(key)) continue;
       plays[key] = (plays[key] ?? 0) + t.plays;
       names.putIfAbsent(key, () => t.name);
     }
@@ -102,8 +108,10 @@ class FavoriteArtistsRules {
     final recent = <String, int>{};
     final songFor = <String, String>{};
     for (final song in history) {
+      if (blocklist != null && blocklist.isSongBlocked(song)) continue;
       final key = primaryArtistKey(song.artist);
       if (key.isEmpty) continue;
+      if (blocklist != null && blocklist.isArtistKeyBlocked(key)) continue;
       recent[key] = (recent[key] ?? 0) + 1;
       names.putIfAbsent(key, () => song.artist.split(',').first.trim());
       if (song.id.isNotEmpty) songFor.putIfAbsent(key, () => song.id);
@@ -111,8 +119,10 @@ class FavoriteArtistsRules {
 
     final liked = <String, int>{};
     for (final song in favorites) {
+      if (blocklist != null && blocklist.isSongBlocked(song)) continue;
       final key = primaryArtistKey(song.artist);
       if (key.isEmpty) continue;
+      if (blocklist != null && blocklist.isArtistKeyBlocked(key)) continue;
       liked[key] = (liked[key] ?? 0) + 1;
       names.putIfAbsent(key, () => song.artist.split(',').first.trim());
       if (song.id.isNotEmpty) songFor.putIfAbsent(key, () => song.id);
@@ -120,6 +130,13 @@ class FavoriteArtistsRules {
 
     final follows = <String, FollowedArtist>{};
     for (final artist in followed) {
+      if (blocklist != null &&
+          blocklist.isArtistBlocked(
+            name: artist.name,
+            browseId: artist.browseId,
+          )) {
+        continue;
+      }
       final key = primaryArtistKey(artist.name);
       if (key.isEmpty) continue;
       follows.putIfAbsent(key, () => artist);
