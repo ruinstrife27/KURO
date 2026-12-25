@@ -66,6 +66,7 @@ class LibraryBackup {
     AppConstants.keyOnboardingProfile,
     AppConstants.keyProfileName,
     AppConstants.keyProfileSince,
+    AppConstants.keyCustomEqualizerPresets,
   ];
 
   /// Looks, sound, playback and download choices.
@@ -107,6 +108,8 @@ class LibraryBackup {
     AppConstants.keyEqualizerEnabled,
     AppConstants.keyEqualizerPreset,
     AppConstants.keyEqualizerBands,
+    AppConstants.keyEqualizerPreampDb,
+    AppConstants.keyEqualizerPreventClipping,
     AppConstants.keyLibraryView,
     AppConstants.keyAutoUpdateCheck,
     AppConstants.keyPauseListeningHistory,
@@ -115,6 +118,13 @@ class LibraryBackup {
     AppConstants.keyFollowSystemTheme,
     AppConstants.keyKeepScreenOnLyrics,
     AppConstants.keyResumeOnHeadphones,
+    AppConstants.keyPreferPureAudio,
+    AppConstants.keyPreferredAudioCodec,
+    AppConstants.keyVolumeNormalization,
+    AppConstants.keyShowAudioBadge,
+    AppConstants.keyNaturalPitch,
+    AppConstants.keyAudioFocusMode,
+    AppConstants.keyConfirmReplaceQueue,
   ];
 
   static final Set<String> _allowed = {...libraryKeys, ...settingKeys};

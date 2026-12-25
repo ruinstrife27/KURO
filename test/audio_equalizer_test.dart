@@ -22,6 +22,7 @@ class _Engine implements EqualizerEngine {
   Future<void> apply({
     required bool enabled,
     required List<double> gains,
+    double boostDb = 0.0,
   }) async => calls.add((enabled: enabled, gains: gains));
 }
 

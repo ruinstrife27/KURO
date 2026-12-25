@@ -1482,11 +1482,14 @@ class LibraryProvider extends ChangeNotifier {
         if (_downloadedSongIds.contains(id)) id,
     };
     if (ids.isEmpty) return 0;
-    for (final id in ids) {
-      await _storage.deleteCachedTrack(id);
-      await OfflineMedia.shared.remove(id);
-      await OfflineLyrics.shared.remove(id);
-    }
+    await Future.wait([
+      _storage.removeDownloadedStreamSpecs(ids),
+      for (final id in ids) ...[
+        _storage.deleteCachedTrack(id),
+        OfflineMedia.shared.remove(id),
+        OfflineLyrics.shared.remove(id),
+      ],
+    ]);
     _downloadedSongIds.removeAll(ids);
     _downloadedSongs.removeWhere((s) => ids.contains(s.id));
     if (remember) {
@@ -1557,9 +1560,11 @@ class LibraryProvider extends ChangeNotifier {
 
   Future<void> deleteDownload(String songId) async {
     await _flushIfPending(); // storage must hold every song before one leaves
-    await _storage.removeDownloadedSong(songId);
-    await OfflineMedia.shared.remove(songId);
-    await OfflineLyrics.shared.remove(songId);
+    await Future.wait([
+      _storage.removeDownloadedSong(songId),
+      OfflineMedia.shared.remove(songId),
+      OfflineLyrics.shared.remove(songId),
+    ]);
     _downloadedSongIds.remove(songId);
     // A song of a playlist kept offline that the listener deletes by hand stays
     // deleted; it is not fetched again at the next sync.

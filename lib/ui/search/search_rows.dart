@@ -11,6 +11,7 @@ import '../../theme/kuro_colors.dart';
 import '../../utils/formatters.dart';
 import '../glass/glass_kit.dart';
 import '../library/playlist_pick_scope.dart';
+import '../player/queue_guard.dart';
 import '../screens/album_screen.dart';
 import '../screens/artist_screen.dart';
 import '../screens/playlist_screen.dart';
@@ -54,10 +55,18 @@ void openArtistHit(BuildContext context, ArtistHit artist) => openArtist(
 /// Plays a song a search found, with similar songs queued behind it.
 void playSearchSong(BuildContext context, SongModel song) {
   FocusScope.of(context).unfocus();
-  guardBlockedSongTap(context, song, () {
-    context.read<PlayerProvider>().playFromSearch(song);
-    context.read<LibraryProvider>().addToHistory(song);
-  })();
+  guardBlockedSongTap(
+    context,
+    song,
+    guardQueueReplacement(
+      context,
+      song,
+      replaceAction: () {
+        context.read<PlayerProvider>().playFromSearch(song);
+        context.read<LibraryProvider>().addToHistory(song);
+      },
+    ),
+  )();
 }
 
 /// A heading for a group of results, with an optional "See all".

@@ -1,5 +1,6 @@
 import 'dart:ui' show PlatformDispatcher;
 import 'package:flutter/material.dart';
+import '../models/audio_stream_spec.dart';
 import '../services/music_service.dart';
 import '../services/offline_playlist_sync.dart';
 import '../services/refresh_rate.dart';
@@ -217,6 +218,10 @@ class SettingsProvider extends ChangeNotifier with WidgetsBindingObserver {
   bool _keepScreenOnLyrics = true;
   bool _resumeOnHeadphones = false;
   bool _autoUpdateCheck = true;
+  bool _preferPureAudio = false;
+  String _preferredAudioCodec = AudioCodecPreference.opus;
+  bool _showAudioBadge = false;
+  bool _confirmReplaceQueue = false;
   Brightness _platformBrightness = Brightness.dark;
   bool _observingBinding = false;
 
@@ -279,6 +284,10 @@ class SettingsProvider extends ChangeNotifier with WidgetsBindingObserver {
   bool get keepScreenOnLyrics => _keepScreenOnLyrics;
   bool get resumeOnHeadphones => _resumeOnHeadphones;
   bool get autoUpdateCheck => _autoUpdateCheck;
+  bool get preferPureAudio => _preferPureAudio;
+  String get preferredAudioCodec => _preferredAudioCodec;
+  bool get showAudioBadge => _showAudioBadge;
+  bool get confirmReplaceQueue => _confirmReplaceQueue;
 
   int get effectiveThemeModeIndex => _followSystemTheme
       ? (_platformBrightness == Brightness.light ? 1 : 0)
@@ -365,6 +374,10 @@ class SettingsProvider extends ChangeNotifier with WidgetsBindingObserver {
     _keepScreenOnLyrics = await _storage.getKeepScreenOnLyrics();
     _resumeOnHeadphones = await _storage.getResumeOnHeadphones();
     _autoUpdateCheck = await _storage.getAutoUpdateCheck();
+    _preferPureAudio = await _storage.getPreferPureAudio();
+    _preferredAudioCodec = await _storage.getPreferredAudioCodec();
+    _showAudioBadge = await _storage.getShowAudioBadge();
+    _confirmReplaceQueue = await _storage.getConfirmReplaceQueue();
     await refreshCacheSize();
     notifyListeners();
   }
@@ -572,6 +585,37 @@ class SettingsProvider extends ChangeNotifier with WidgetsBindingObserver {
     _autoUpdateCheck = enabled;
     notifyListeners();
     await _storage.setAutoUpdateCheck(enabled);
+  }
+
+  Future<void> setPreferPureAudio(bool enabled) async {
+    if (_preferPureAudio == enabled) return;
+    _preferPureAudio = enabled;
+    notifyListeners();
+    await _storage.setPreferPureAudio(enabled);
+    MusicService().forgetStreams();
+  }
+
+  Future<void> setPreferredAudioCodec(String codec) async {
+    final clean = AudioCodecPreference.normalise(codec);
+    if (_preferredAudioCodec == clean) return;
+    _preferredAudioCodec = clean;
+    notifyListeners();
+    await _storage.setPreferredAudioCodec(clean);
+    MusicService().forgetStreams();
+  }
+
+  Future<void> setShowAudioBadge(bool enabled) async {
+    if (_showAudioBadge == enabled) return;
+    _showAudioBadge = enabled;
+    notifyListeners();
+    await _storage.setShowAudioBadge(enabled);
+  }
+
+  Future<void> setConfirmReplaceQueue(bool enabled) async {
+    if (_confirmReplaceQueue == enabled) return;
+    _confirmReplaceQueue = enabled;
+    notifyListeners();
+    await _storage.setConfirmReplaceQueue(enabled);
   }
 
   Future<void> setSmartRadio(bool enabled) async {

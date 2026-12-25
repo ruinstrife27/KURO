@@ -201,6 +201,7 @@ class DownloadQueue extends ChangeNotifier {
 
   final List<DownloadTask> _tasks = [];
   final Map<String, DownloadTask> _byId = {};
+  final Set<String> _upgradeIds = {};
   final StreamController<DownloadSummary> _finished =
       StreamController<DownloadSummary>.broadcast();
 
@@ -297,6 +298,7 @@ class DownloadQueue extends ChangeNotifier {
         client: yt,
         httpClient: http,
         onFailure: handle.fail,
+        replaceExisting: _upgradeIds.remove(song.id),
       );
     };
     finished.listen((_) {
@@ -357,6 +359,20 @@ class DownloadQueue extends ChangeNotifier {
     } finally {
       if (!_restored.isCompleted) _restored.complete();
     }
+  }
+
+  /// Enqueues already-downloaded songs to be re-downloaded in place at the
+  /// current high-bitrate pure audio setting, keeping their existing offline
+  /// copy intact unless the upgrade completes.
+  int enqueueUpgrades(
+    Iterable<SongModel> songs, {
+    String label = 'Upgrading downloads',
+  }) {
+    final list = songs.toList();
+    for (final s in list) {
+      if (s.id.isNotEmpty) _upgradeIds.add(s.id);
+    }
+    return enqueue(list, label: label);
   }
 
   /// Puts [songs] in line, skipping any already waiting or being fetched, and

@@ -15,6 +15,7 @@ import 'download_badge.dart';
 import 'song_download_button.dart';
 import '../library/playlist_pick_scope.dart';
 import '../player/download_all.dart';
+import '../player/queue_guard.dart';
 import '../library/song_selection.dart';
 import '../../utils/haptics.dart';
 import '../../theme/kuro_motion.dart';
@@ -114,18 +115,23 @@ class SongTile extends StatelessWidget {
                 context,
                 song,
                 onTap ??
-                    () {
-                      if (queueContext != null) {
-                        player.playSong(
-                          song,
-                          newQueue: queueContext,
-                          label: queueLabel,
-                        );
-                      } else {
-                        player.playFromSearch(song);
-                      }
-                      library.addToHistory(song);
-                    },
+                    (queueContext != null
+                        ? () {
+                            player.playSong(
+                              song,
+                              newQueue: queueContext,
+                              label: queueLabel,
+                            );
+                            library.addToHistory(song);
+                          }
+                        : guardQueueReplacement(
+                            context,
+                            song,
+                            replaceAction: () {
+                              player.playFromSearch(song);
+                              library.addToHistory(song);
+                            },
+                          )),
               ),
             ),
       onLongPress: selection == null

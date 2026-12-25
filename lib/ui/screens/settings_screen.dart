@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../models/app_update.dart';
+import '../../models/audio_stream_spec.dart';
 import '../../providers/account_options_provider.dart';
 import '../../providers/permissions_state.dart';
 import '../../providers/player_provider.dart';
@@ -27,9 +28,11 @@ import '../settings/blocked_content_screen.dart';
 import '../settings/update_sheet.dart';
 import '../settings/whats_new_sheet.dart';
 import '../widgets/kuro_loader.dart';
+import '../../services/download_queue.dart';
 import '../../services/refresh_rate.dart';
 import '../../services/sleep_timer_rules.dart';
 import '../../services/song_fade_rules.dart';
+import '../../services/storage_service.dart';
 import '../../services/stream_quality.dart';
 import '../../services/update_watch.dart';
 import '../../services/whats_new.dart';
@@ -133,7 +136,47 @@ const _entries = [
     SettingsGroup.playback,
     'cellular data saver bitrate 4g 5g',
   ),
-  _Entry('Equalizer', SettingsGroup.playback, 'bass treble sound'),
+  _Entry(
+    'Prefer pure audio streams',
+    SettingsGroup.playback,
+    'audiophile opus aac 160 256 lossless sound only',
+  ),
+  _Entry(
+    'Preferred audio codec',
+    SettingsGroup.playback,
+    'opus aac m4a webm format container',
+  ),
+  _Entry(
+    'Volume normalization',
+    SettingsGroup.playback,
+    'loudness replaygain lufs match quiet loud',
+  ),
+  _Entry(
+    'Show audio codec & bitrate',
+    SettingsGroup.playback,
+    'signal path badge stats kbps khz',
+  ),
+  _Entry(
+    'Natural pitch with speed',
+    SettingsGroup.playback,
+    'tape slowed nightcore analog pitch',
+  ),
+  _Entry(
+    "Other apps' sound",
+    SettingsGroup.playback,
+    'audio focus duck notifications navigation pause',
+  ),
+  _Entry(
+    'Pre-buffer upcoming songs',
+    SettingsGroup.playback,
+    'prefetch lookahead gapless instant next',
+  ),
+  _Entry(
+    'Ask before replacing queue',
+    SettingsGroup.playback,
+    'protect queue confirm accidental tap',
+  ),
+  _Entry('Equalizer', SettingsGroup.playback, 'bass treble sound preamp'),
   _Entry('Skip silence', SettingsGroup.playback, 'gaps quiet'),
   _Entry(
     'Fade between songs',
@@ -210,7 +253,12 @@ const _entries = [
   _Entry(
     'Download quality',
     SettingsGroup.storage,
-    'bitrate size saving offline high low',
+    'bitrate size saving offline high low opus aac',
+  ),
+  _Entry(
+    'Upgrade lower-quality downloads',
+    SettingsGroup.storage,
+    'redownload opus high quality bitrate offline upgrade',
   ),
   _Entry(
     'Storage limit for downloads',
@@ -785,15 +833,47 @@ class SettingsGroupPage extends StatelessWidget {
               ),
             ),
           ),
+          SettingsSwitchRow(
+            title: 'Prefer pure audio streams',
+            icon: Icons.graphic_eq_rounded,
+            detail:
+                'Prioritize 160–256 kbps Opus/AAC ahead of fast-start muxed streams',
+            value: settings.preferPureAudio,
+            onChanged: settings.setPreferPureAudio,
+          ),
+          SettingsRow(
+            title: 'Preferred audio codec',
+            icon: Icons.memory_rounded,
+            detail: 'Used when choosing among pure audio streams and downloads',
+            value: settings.preferredAudioCodec == AudioCodecPreference.aac
+                ? 'AAC (M4A)'
+                : 'Opus (48 kHz)',
+            onTap: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => SettingsChoicePage<String>(
+                  title: 'Preferred audio codec',
+                  options: const [
+                    (AudioCodecPreference.opus, 'Opus (48 kHz · highest detail per MB)'),
+                    (AudioCodecPreference.aac, 'AAC (M4A · widest compatibility)'),
+                  ],
+                  selected: () => settings.preferredAudioCodec,
+                  onChosen: settings.setPreferredAudioCodec,
+                  footer:
+                      'Opus delivers cleaner highs at 160–256 kbps (48 kHz) '
+                      'and smaller offline files; AAC uses standard M4A.',
+                ),
+              ),
+            ),
+          ),
         ],
       ),
       SettingsFooter(
         '${switch (StreamQuality.normalise(settings.audioQuality)) {
           StreamQuality.low => 'About 64 kbps. Uses the least data.',
           StreamQuality.standard => 'About 128 kbps. Good for most songs.',
-          _ => 'The best the song offers. Uses the most data.',
-        }}\nA song starts from the stream that opens fastest. This is '
-        'used when that one is not there.',
+          _ => 'The best the song offers (up to 160–256 kbps Opus). Uses the most data.',
+        }}\nOpus delivers higher detail per MB at 48 kHz; AAC offers wide '
+        'hardware compatibility.',
       ),
       const SizedBox(height: 4),
       SettingsCard(
@@ -801,8 +881,25 @@ class SettingsGroupPage extends StatelessWidget {
           SettingsRow(
             title: 'Equalizer',
             icon: Icons.equalizer_rounded,
-            detail: 'Five-band hardware audio controls',
+            detail: 'Five-band hardware EQ, pre-amp and saved profiles',
             onTap: () => CustomEqualizerSheet.show(context),
+          ),
+          SettingsSwitchRow(
+            title: 'Volume normalization',
+            icon: Icons.tune_rounded,
+            detail:
+                'Attenuate over-loud masters so volume stays even across tracks',
+            value: context.select<PlayerProvider, bool>(
+              (p) => p.volumeNormalization,
+            ),
+            onChanged: context.read<PlayerProvider>().setVolumeNormalization,
+          ),
+          SettingsSwitchRow(
+            title: 'Show audio codec & bitrate',
+            icon: Icons.insights_rounded,
+            detail: 'Live signal-path pill beneath the player seek bar',
+            value: settings.showAudioBadge,
+            onChanged: settings.setShowAudioBadge,
           ),
           SettingsSwitchRow(
             title: 'Skip silence',
@@ -810,6 +907,13 @@ class SettingsGroupPage extends StatelessWidget {
             detail: 'Jump over quiet gaps in songs',
             value: context.select<PlayerProvider, bool>((p) => p.skipSilence),
             onChanged: context.read<PlayerProvider>().setSkipSilence,
+          ),
+          SettingsSwitchRow(
+            title: 'Natural pitch with speed',
+            icon: Icons.album_outlined,
+            detail: 'Shift pitch naturally like tape when playback speed changes',
+            value: context.select<PlayerProvider, bool>((p) => p.naturalPitch),
+            onChanged: context.read<PlayerProvider>().setNaturalPitch,
           ),
           SettingsChoiceRow<int>(
             title: 'Fade between songs',
@@ -880,6 +984,44 @@ class SettingsGroupPage extends StatelessWidget {
       const SettingsFooter(
         'Some songs need a signed-in adult account on YouTube. KURO can play '
         'the open video of the same song instead.',
+      ),
+      const SettingsCaption('QUEUE & FOCUS'),
+      SettingsCard(
+        children: [
+          SettingsChoiceRow<String>(
+            title: "Other apps' sound",
+            icon: Icons.notifications_paused_outlined,
+            options: const [
+              (AudioFocusMode.duck, 'Duck volume'),
+              (AudioFocusMode.pause, 'Pause music'),
+            ],
+            selected: context.select<PlayerProvider, String>(
+              (p) => p.audioFocusMode,
+            ),
+            onChanged: context.read<PlayerProvider>().setAudioFocusMode,
+          ),
+          SettingsChoiceRow<int>(
+            title: 'Pre-buffer upcoming songs',
+            icon: Icons.bolt_rounded,
+            options: const [
+              (0, 'Off'),
+              (1, '1'),
+              (3, '3'),
+              (5, '5'),
+            ],
+            selected: context.select<PlayerProvider, int>(
+              (p) => p.prefetchAhead,
+            ),
+            onChanged: context.read<PlayerProvider>().setPrefetchAhead,
+          ),
+          SettingsSwitchRow(
+            title: 'Ask before replacing queue',
+            icon: Icons.playlist_play_rounded,
+            detail: 'Prompt when tapping a song would wipe upcoming tracks',
+            value: settings.confirmReplaceQueue,
+            onChanged: settings.setConfirmReplaceQueue,
+          ),
+        ],
       ),
     ];
   }
@@ -1071,6 +1213,14 @@ class SettingsGroupPage extends StatelessWidget {
             selected: settings.downloadQuality,
             onChanged: settings.setDownloadQuality,
           ),
+          if (context.watch<LibraryProvider?>() case final library?)
+            SettingsRow(
+              title: 'Upgrade lower-quality downloads',
+              icon: Icons.upgrade_rounded,
+              detail:
+                  'Re-download older muxed or low-bitrate tracks as pure Opus/AAC',
+              onTap: () => _upgradeDownloads(context, library),
+            ),
           SettingsRow(
             title: 'Storage limit for downloads',
             icon: Icons.sd_storage_rounded,
@@ -1139,12 +1289,12 @@ class SettingsGroupPage extends StatelessWidget {
         ],
       ),
       const SettingsFooter(
-        'Download quality: Auto uses your Stream quality; it only changes new '
-        'downloads. Favourites download before the most played. When the storage limit '
-        'is passed, the downloads you play least go first, oldest first. '
-        'Playlists kept offline and songs saved in the last day are never '
-        'removed for it. Kept offline and most played songs only download on '
-        'Wi-Fi, and wait for the charger if you turn that on.',
+        'Download quality: Auto uses your Stream quality (~64 kbps Low · ~1.5 MB, '
+        '~128 kbps Standard · ~3.5 MB, ~160–256 kbps High Opus · ~4.5 MB per song); '
+        'it only changes new or upgraded downloads. Favourites download before '
+        'the most played. When the storage limit is passed, the downloads you '
+        'play least go first, oldest first. Playlists kept offline and songs '
+        'saved in the last day are never removed for it.',
       ),
       const SettingsCaption('BACKUP'),
       SettingsCard(
@@ -1215,6 +1365,60 @@ class SettingsGroupPage extends StatelessWidget {
         ],
       ),
     ];
+  }
+
+  /// Scans downloaded songs for older muxed or low-bitrate saves and queues
+  /// pure high-bitrate replacements while keeping current files intact.
+  Future<void> _upgradeDownloads(
+    BuildContext context,
+    LibraryProvider library,
+  ) async {
+    final overlay = Overlay.maybeOf(context);
+    final upgradeable = await StorageService().findUpgradeableDownloads(
+      library.downloadedSongs,
+    );
+    if (!context.mounted) return;
+    if (upgradeable.isEmpty) {
+      LiquidGlassToast.show(
+        context,
+        overlay: overlay,
+        message: 'Downloads are already high-bitrate pure audio',
+        icon: Icons.check_circle_outline_rounded,
+      );
+      return;
+    }
+    final noun = upgradeable.length == 1
+        ? '1 download'
+        : '${upgradeable.length} downloads';
+    final sure = await showDialog<bool>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        title: Text('Upgrade $noun?'),
+        content: const Text(
+          'KURO will download pure high-bitrate audio in the background. '
+          'Your existing offline copies stay playable until each upgrade finishes.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialog).pop(false),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(dialog).pop(true),
+            child: const Text('Upgrade'),
+          ),
+        ],
+      ),
+    );
+    if (sure != true || !context.mounted) return;
+    final queued = DownloadQueue.shared.enqueueUpgrades(upgradeable);
+    LiquidGlassToast.show(
+      context,
+      overlay: overlay,
+      message: 'Upgrading $queued ${queued == 1 ? "song" : "songs"}',
+      subtitle: 'Pure high-bitrate audio',
+      icon: Icons.upgrade_rounded,
+    );
   }
 
   /// Asks first, then forgets what was played.

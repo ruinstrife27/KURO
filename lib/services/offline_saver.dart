@@ -33,8 +33,11 @@ Future<bool> saveSongOffline(
   StorageService? storage,
   OfflineMedia? media,
   OfflineLyrics? lyrics,
+  bool replaceExisting = false,
 }) async {
-  if (library.downloadedSongIds.contains(song.id)) return true;
+  if (!replaceExisting && library.downloadedSongIds.contains(song.id)) {
+    return true;
+  }
   final store = storage ?? StorageService();
 
   Future<String> backend() async {
@@ -51,6 +54,7 @@ Future<bool> saveSongOffline(
     client: client,
     httpClient: httpClient,
     onFailure: onFailure,
+    replaceExisting: replaceExisting,
     fallbackUrls: () async {
       final base = await backend();
       final candidates = await MusicService().resolveStreamCandidates(

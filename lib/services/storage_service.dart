@@ -10,6 +10,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:youtube_explode_dart/youtube_explode_dart.dart';
 import '../models/onboarding_profile.dart';
 import '../models/artist_suggestion.dart';
+import '../models/audio_stream_spec.dart';
 import '../models/blocked_content.dart';
 import '../models/followed_artist.dart';
 import '../models/listening_stats.dart';
@@ -364,8 +365,8 @@ class StorageService {
     if (dir == null) return null;
     final candidates = [
       File('${dir.path}/$songId.m4a'),
-      File('${dir.path}/$songId.mp3'),
       File('${dir.path}/$songId.opus'),
+      File('${dir.path}/$songId.mp3'),
     ];
 
     for (final file in candidates) {
@@ -462,6 +463,7 @@ class StorageService {
   /// Remove a song from downloaded metadata and disk
   Future<bool> removeDownloadedSong(String songId) async {
     final deleted = await deleteCachedTrack(songId);
+    await removeDownloadedStreamSpec(songId);
     final current = await loadDownloadedSongs();
     final updated = current.where((s) => s.id != songId).toList();
     await saveDownloadedSongs(updated);
@@ -499,6 +501,7 @@ class StorageService {
     YoutubeExplode? client,
     YoutubeHttpClient? httpClient,
     void Function(DownloadFailure reason)? onFailure,
+    bool replaceExisting = false,
   }) async {
     DownloadFailure? reason;
     void note(DownloadFailure r) => reason = DownloadFailureRules.worse(reason, r);
@@ -510,6 +513,7 @@ class StorageService {
       client: client,
       httpClient: client == null ? null : httpClient,
       note: note,
+      replaceExisting: replaceExisting,
     );
     if (path == null && !(isCancelled?.call() ?? false)) {
       onFailure?.call(reason ?? DownloadFailure.unknown);
@@ -525,6 +529,7 @@ class StorageService {
     required YoutubeExplode? client,
     required YoutubeHttpClient? httpClient,
     required void Function(DownloadFailure reason) note,
+    bool replaceExisting = false,
   }) async {
     if (kIsWeb) {
       DebugLogService().download(
@@ -548,19 +553,24 @@ class StorageService {
         );
         return null;
       }
-      final target = File('${dir.path}/$songId.m4a');
+      final m4aTarget = File('${dir.path}/$songId.m4a');
+      final opusTarget = File('${dir.path}/$songId.opus');
       part = File('${dir.path}/$songId.m4a.part');
 
       // Played before and saved then: that copy is only ever renamed into
-      // place once it is whole, so it can simply be kept.
-      final kept = await _wholeCopy(target);
-      if (kept != null) {
-        DownloadStats.shared.reusedCopy(songId, kept);
-        DebugLogService().download(
-          'StorageService',
-          'Kept $songId: already on the phone from playback',
-        );
-        return target.path;
+      // place once it is whole, so it can simply be kept unless upgrading.
+      if (!replaceExisting) {
+        for (final existingTarget in [opusTarget, m4aTarget]) {
+          final kept = await _wholeCopy(existingTarget);
+          if (kept != null) {
+            DownloadStats.shared.reusedCopy(songId, kept);
+            DebugLogService().download(
+              'StorageService',
+              'Kept $songId: already on the phone from playback',
+            );
+            return existingTarget.path;
+          }
+        }
       }
 
       final streams = await _downloadFromStreams(
@@ -573,7 +583,28 @@ class StorageService {
         note,
       );
       if (streams.outcome == ResumableOutcome.saved) {
-        return await _commitPart(streams.file!, target, songId, 'InnerTube');
+        final chosenStream = streams.stream;
+        final isOpus = chosenStream != null && chosenStream.isOpus;
+        final target = isOpus ? opusTarget : m4aTarget;
+        final committed = await _commitPart(
+          streams.file!,
+          target,
+          songId,
+          'InnerTube',
+        );
+        if (committed != null) {
+          await _deleteOtherExtensions(dir, songId, keepPath: committed);
+          if (chosenStream != null) {
+            final size = await target.length();
+            await saveDownloadedStreamSpec(
+              songId,
+              chosenStream
+                  .toSpec(source: 'Offline')
+                  .copyWith(fileSizeBytes: size),
+            );
+          }
+        }
+        return committed;
       }
       // Half a song waits for the next try; the plain addresses would start
       // from nothing (and write over it).
@@ -589,7 +620,24 @@ class StorageService {
         if (cancelled()) break;
         if (url.startsWith('file://')) continue;
         if (await _downloadOverHttp(url, part, onProgress, cancelled, note)) {
-          return await _commitPart(part, target, songId, 'HTTP fallback');
+          final committed = await _commitPart(
+            part,
+            m4aTarget,
+            songId,
+            'HTTP fallback',
+          );
+          if (committed != null) {
+            await _deleteOtherExtensions(dir, songId, keepPath: committed);
+            final inferred = StreamCandidate.infer(url).spec;
+            if (inferred != null) {
+              final size = await m4aTarget.length();
+              await saveDownloadedStreamSpec(
+                songId,
+                inferred.copyWith(source: 'Offline', fileSizeBytes: size),
+              );
+            }
+          }
+          return committed;
         }
         MusicService().forgetStream(songId);
       }
@@ -609,7 +657,8 @@ class StorageService {
   /// Fetches the song's streams (one manifest) and saves the first that works.
   /// Stops early, with [ResumableOutcome.kept], when a stream lost its
   /// connection part-way: the next try carries on with it.
-  Future<({ResumableOutcome outcome, File? file})> _downloadFromStreams(
+  Future<({ResumableOutcome outcome, File? file, WebRemixStream? stream})>
+  _downloadFromStreams(
     String songId,
     Directory dir,
     void Function(double fraction)? onProgress,
@@ -618,11 +667,10 @@ class StorageService {
     YoutubeHttpClient? sharedHttp,
     void Function(DownloadFailure reason) note,
   ) async {
-    const failed = (outcome: ResumableOutcome.failed, file: null);
+    const failed = (outcome: ResumableOutcome.failed, file: null, stream: null);
     final quality = await getEffectiveDownloadQuality();
+    final codecPref = await getPreferredAudioCodec();
 
-    // Only WEB_REMIX progressive muxed streams (itag 18) are full-length and
-    // downloadable end-to-end; c=ANDROID / adaptive audio URLs are capped at ~1 MB.
     final canUseWebRemix =
         !kIsWeb &&
         allowExternalStreamLookup &&
@@ -663,7 +711,11 @@ class StorageService {
         return failed;
       }
       if (!remix.isEmpty) {
-        final remixOrder = _orderWebRemixDownloads(remix, quality);
+        final remixOrder = _orderWebRemixDownloads(
+          remix,
+          quality,
+          codecPref: codecPref,
+        );
         for (final s in remixOrder) {
           if (cancelled()) return failed;
           final totalBytes =
@@ -684,7 +736,9 @@ class StorageService {
             cancelled: cancelled,
             note: note,
           );
-          if (result.outcome != ResumableOutcome.failed) return result;
+          if (result.outcome != ResumableOutcome.failed) {
+            return (outcome: result.outcome, file: result.file, stream: s);
+          }
           DebugLogService().network(
             'StorageService',
             'Stream ${s.tag} of $songId failed, trying the next',
@@ -769,15 +823,29 @@ class StorageService {
     return (outcome: ResumableOutcome.failed, file: null);
   }
 
+  @visibleForTesting
+  List<WebRemixStream> orderWebRemixDownloadsForTesting(
+    WebRemixLookupResult remix,
+    String quality, {
+    String codecPref = AudioCodecPreference.opus,
+  }) => _orderWebRemixDownloads(remix, quality, codecPref: codecPref);
+
   List<WebRemixStream> _orderWebRemixDownloads(
     WebRemixLookupResult remix,
-    String quality,
-  ) {
-    // Only full-length progressive muxed streams (itag 18) can complete full
-    // downloads and auto-cache; adaptive audioOnly URLs hit the ~1 MB 403 cap.
-    final muxed = List<WebRemixStream>.of(remix.muxed)
-      ..sort((a, b) => a.bitrate.compareTo(b.bitrate));
-    return muxed;
+    String quality, {
+    String codecPref = AudioCodecPreference.opus,
+  }) {
+    // Try pure audio-only streams (itag 251 Opus / itag 140 AAC) first via
+    // bounded byte-range chunks, keeping progressive muxed itag 18 as the final
+    // guaranteed fallback if YouTube refuses an adaptive range mid-stream.
+    return StreamQuality.downloadOrder<WebRemixStream>(
+      soundOnly: remix.audioOnly,
+      withPicture: remix.muxed,
+      quality: quality,
+      bitsPerSecond: (s) => s.bitrate,
+      isPreferredCodec: (s) =>
+          codecPref == AudioCodecPreference.aac ? !s.isOpus : s.isOpus,
+    );
   }
 
   Future<bool> _downloadOverHttp(
@@ -941,6 +1009,19 @@ class StorageService {
           'Saved to ${target.path} (${(size / (1024 * 1024)).toStringAsFixed(2)} MB)',
     );
     return target.path;
+  }
+
+  Future<void> _deleteOtherExtensions(
+    Directory dir,
+    String songId, {
+    required String keepPath,
+  }) async {
+    for (final ext in ['.opus', '.m4a', '.mp3']) {
+      final candidate = File('${dir.path}/$songId$ext');
+      if (candidate.path != keepPath) {
+        await _deleteQuietly(candidate);
+      }
+    }
   }
 
   Future<void> _deleteQuietly(File? file) async {
@@ -1119,19 +1200,30 @@ class StorageService {
   /// Delete cached track
   Future<bool> deleteCachedTrack(String songId) async {
     if (kIsWeb) return false;
-    final path = await getLocalCachedPath(songId);
-    if (path != null) {
-      final file = File(path);
-      if (await file.exists()) {
-        await file.delete();
-        DebugLogService().storage(
-          'StorageService',
-          'Deleted cached track file: $path',
-        );
-        return true;
-      }
-    }
-    return false;
+    final dir = await getAudioCacheDirectory();
+    if (dir == null) return false;
+    final candidates = [
+      File('${dir.path}/$songId.m4a'),
+      File('${dir.path}/$songId.opus'),
+      File('${dir.path}/$songId.mp3'),
+    ];
+    final results = await Future.wait(
+      candidates.map((file) async {
+        try {
+          if (!await file.exists()) return false;
+          await file.delete();
+          DebugLogService().storage(
+            'StorageService',
+            'Deleted cached track file: ${file.path}',
+          );
+          return true;
+        } catch (_) {
+          return false;
+        }
+      }),
+    );
+    _knownLocalCacheIds.remove(songId);
+    return results.any((deleted) => deleted);
   }
 
   /// Calculate total cached audio size in bytes
@@ -1890,10 +1982,15 @@ class StorageService {
     await p.setBool(AppConstants.keySplashScreenEnabled, enabled);
   }
 
-  // Prefetch ahead count (default 2)
+  // Prefetch ahead count (default 3)
   Future<int> getPrefetchAheadCount() async {
     final p = await prefs;
-    return p.getInt('kuro_prefetch_ahead') ?? 3;
+    return (p.getInt(AppConstants.keyPrefetchAhead) ?? 3).clamp(0, 5);
+  }
+
+  Future<void> setPrefetchAheadCount(int count) async {
+    final p = await prefs;
+    await p.setInt(AppConstants.keyPrefetchAhead, count.clamp(0, 5));
   }
 
   /// Font Family
@@ -2502,5 +2599,254 @@ class StorageService {
   Future<void> clearWrappedNotifiedYear() async {
     final p = await prefs;
     await p.remove(AppConstants.keyWrappedNotifiedYear);
+  }
+
+  // ---- Audiophile, Signal-Path & Power-User Preferences --------------------
+
+  Future<bool> getPreferPureAudio() async {
+    final p = await prefs;
+    return p.getBool(AppConstants.keyPreferPureAudio) ?? false;
+  }
+
+  Future<void> setPreferPureAudio(bool on) async {
+    final p = await prefs;
+    await p.setBool(AppConstants.keyPreferPureAudio, on);
+  }
+
+  Future<String> getPreferredAudioCodec() async {
+    final p = await prefs;
+    return AudioCodecPreference.normalise(
+      p.getString(AppConstants.keyPreferredAudioCodec),
+    );
+  }
+
+  Future<void> setPreferredAudioCodec(String codec) async {
+    final p = await prefs;
+    await p.setString(
+      AppConstants.keyPreferredAudioCodec,
+      AudioCodecPreference.normalise(codec),
+    );
+  }
+
+  Future<bool> getVolumeNormalization() async {
+    final p = await prefs;
+    return p.getBool(AppConstants.keyVolumeNormalization) ?? false;
+  }
+
+  Future<void> setVolumeNormalization(bool on) async {
+    final p = await prefs;
+    await p.setBool(AppConstants.keyVolumeNormalization, on);
+  }
+
+  Future<bool> getShowAudioBadge() async {
+    final p = await prefs;
+    return p.getBool(AppConstants.keyShowAudioBadge) ?? false;
+  }
+
+  Future<void> setShowAudioBadge(bool on) async {
+    final p = await prefs;
+    await p.setBool(AppConstants.keyShowAudioBadge, on);
+  }
+
+  Future<bool> getNaturalPitch() async {
+    final p = await prefs;
+    return p.getBool(AppConstants.keyNaturalPitch) ?? false;
+  }
+
+  Future<void> setNaturalPitch(bool on) async {
+    final p = await prefs;
+    await p.setBool(AppConstants.keyNaturalPitch, on);
+  }
+
+  Future<String> getAudioFocusMode() async {
+    final p = await prefs;
+    return AudioFocusMode.normalise(p.getString(AppConstants.keyAudioFocusMode));
+  }
+
+  Future<void> setAudioFocusMode(String mode) async {
+    final p = await prefs;
+    await p.setString(
+      AppConstants.keyAudioFocusMode,
+      AudioFocusMode.normalise(mode),
+    );
+  }
+
+  Future<bool> getConfirmReplaceQueue() async {
+    final p = await prefs;
+    return p.getBool(AppConstants.keyConfirmReplaceQueue) ?? false;
+  }
+
+  Future<void> setConfirmReplaceQueue(bool on) async {
+    final p = await prefs;
+    await p.setBool(AppConstants.keyConfirmReplaceQueue, on);
+  }
+
+  Future<double> getEqualizerPreampDb() async {
+    final p = await prefs;
+    return (p.getDouble(AppConstants.keyEqualizerPreampDb) ?? 0.0).clamp(
+      -6.0,
+      6.0,
+    );
+  }
+
+  Future<void> setEqualizerPreampDb(double db) async {
+    final p = await prefs;
+    await p.setDouble(AppConstants.keyEqualizerPreampDb, db.clamp(-6.0, 6.0));
+  }
+
+  Future<bool> getEqualizerPreventClipping() async {
+    final p = await prefs;
+    return p.getBool(AppConstants.keyEqualizerPreventClipping) ?? true;
+  }
+
+  Future<void> setEqualizerPreventClipping(bool on) async {
+    final p = await prefs;
+    await p.setBool(AppConstants.keyEqualizerPreventClipping, on);
+  }
+
+  Future<Map<String, List<double>>> loadCustomEqualizerPresets() async {
+    final p = await prefs;
+    final raw = p.getString(AppConstants.keyCustomEqualizerPresets);
+    if (raw == null || raw.isEmpty) return {};
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map) return {};
+      final out = <String, List<double>>{};
+      for (final e in decoded.entries) {
+        if (e.key is! String || e.value is! List) continue;
+        final name = (e.key as String).trim();
+        final list = e.value as List;
+        if (name.isEmpty || list.length != 5) continue;
+        out[name] = [
+          for (final v in list)
+            (v is num ? v.toDouble() : double.tryParse('$v') ?? 0.0).clamp(
+              -10.0,
+              10.0,
+            ),
+        ];
+      }
+      return out;
+    } catch (_) {
+      return {};
+    }
+  }
+
+  Future<void> saveCustomEqualizerPresets(
+    Map<String, List<double>> presets,
+  ) async {
+    final p = await prefs;
+    if (presets.isEmpty) {
+      await p.remove(AppConstants.keyCustomEqualizerPresets);
+    } else {
+      await p.setString(
+        AppConstants.keyCustomEqualizerPresets,
+        jsonEncode(presets),
+      );
+    }
+  }
+
+  /// Technical stream metadata remembered per downloaded song id.
+  Future<Map<String, AudioStreamSpec>> loadDownloadedStreamSpecs() async {
+    final p = await prefs;
+    final raw = p.getString(AppConstants.keyDownloadedStreamSpecs);
+    if (raw == null || raw.isEmpty) return {};
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map) return {};
+      final out = <String, AudioStreamSpec>{};
+      for (final e in decoded.entries) {
+        if (e.key is! String) continue;
+        final spec = AudioStreamSpec.fromMap(e.value);
+        if (spec != null) out[e.key as String] = spec;
+      }
+      return out;
+    } catch (_) {
+      return {};
+    }
+  }
+
+  Future<void> saveDownloadedStreamSpec(
+    String songId,
+    AudioStreamSpec spec,
+  ) async {
+    if (songId.isEmpty) return;
+    final all = await loadDownloadedStreamSpecs();
+    all[songId] = spec;
+    final p = await prefs;
+    await p.setString(
+      AppConstants.keyDownloadedStreamSpecs,
+      jsonEncode({for (final e in all.entries) e.key: e.value.toMap()}),
+    );
+  }
+
+  Future<void> removeDownloadedStreamSpec(String songId) =>
+      removeDownloadedStreamSpecs([songId]);
+
+  Future<void> removeDownloadedStreamSpecs(Iterable<String> songIds) async {
+    final all = await loadDownloadedStreamSpecs();
+    var changed = false;
+    for (final id in songIds) {
+      if (all.remove(id) != null) changed = true;
+    }
+    if (!changed) return;
+    final p = await prefs;
+    if (all.isEmpty) {
+      await p.remove(AppConstants.keyDownloadedStreamSpecs);
+    } else {
+      await p.setString(
+        AppConstants.keyDownloadedStreamSpecs,
+        jsonEncode({for (final e in all.entries) e.key: e.value.toMap()}),
+      );
+    }
+  }
+
+  /// Resolves the [AudioStreamSpec] of a song stored on disk, or null when no
+  /// local file exists.
+  Future<AudioStreamSpec?> resolveLocalStreamSpec(
+    String songId, {
+    Duration? duration,
+  }) async {
+    if (kIsWeb || songId.isEmpty) return null;
+    final path = await getLocalCachedPath(songId);
+    if (path == null) return null;
+    int? size;
+    try {
+      size = await File(path).length();
+    } catch (_) {}
+    final specs = await loadDownloadedStreamSpecs();
+    return AudioStreamSpec.fromLocalFile(
+      path,
+      fileSizeBytes: size,
+      saved: specs[songId],
+      duration: duration,
+    );
+  }
+
+  /// Returns downloaded songs whose local file is not yet a pure high-bitrate
+  /// audio stream (e.g. older muxed `itag 18` `.m4a` or `< 120 kbps` saves).
+  Future<List<SongModel>> findUpgradeableDownloads(
+    Iterable<SongModel> downloadedSongs,
+  ) async {
+    if (kIsWeb) return const [];
+    final specs = await loadDownloadedStreamSpecs();
+    final upgradeable = <SongModel>[];
+    for (final song in downloadedSongs) {
+      final path = await getLocalCachedPath(song.id);
+      if (path == null) continue;
+      int? size;
+      try {
+        size = await File(path).length();
+      } catch (_) {}
+      final spec = AudioStreamSpec.fromLocalFile(
+        path,
+        fileSizeBytes: size,
+        saved: specs[song.id],
+        duration: song.duration,
+      );
+      if (!spec.isPureHighBitrate) {
+        upgradeable.add(song);
+      }
+    }
+    return upgradeable;
   }
 }

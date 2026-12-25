@@ -14,8 +14,13 @@ abstract class EqualizerEngine {
   bool get supported;
 
   /// Turns the effect on or off and sets the gain, in decibels, of each of the
-  /// five bands shown on the page. Safe to call often; the latest call wins.
-  Future<void> apply({required bool enabled, required List<double> gains});
+  /// five bands shown on the page, plus optional positive pre-amp [boostDb].
+  /// Safe to call often; the latest call wins.
+  Future<void> apply({
+    required bool enabled,
+    required List<double> gains,
+    double boostDb = 0.0,
+  });
 }
 
 /// The phone has no equalizer we can reach (iOS, desktop, web): the page says so.
@@ -29,16 +34,23 @@ class NoEqualizerEngine implements EqualizerEngine {
   Future<void> apply({
     required bool enabled,
     required List<double> gains,
+    double boostDb = 0.0,
   }) async {}
 }
 
 /// Drives the Android system equalizer that sits on the player's audio output.
 class AndroidEqualizerEngine implements EqualizerEngine {
-  AndroidEqualizerEngine([AndroidEqualizer? effect])
-    : effect = effect ?? AndroidEqualizer();
+  AndroidEqualizerEngine([
+    AndroidEqualizer? effect,
+    AndroidLoudnessEnhancer? loudnessEnhancer,
+  ]) : effect = effect ?? AndroidEqualizer(),
+       loudnessEnhancer = loudnessEnhancer ?? AndroidLoudnessEnhancer();
 
   /// The effect to hand to the player's `AudioPipeline`.
   final AndroidEqualizer effect;
+
+  /// Optional hardware loudness enhancer for positive pre-amp gain (`> 0 dB`).
+  final AndroidLoudnessEnhancer loudnessEnhancer;
 
   /// How long to wait for the phone to report its bands. They are known once the
   /// first song has loaded; a call before that gives up and is repeated later.
@@ -54,6 +66,7 @@ class AndroidEqualizerEngine implements EqualizerEngine {
   Future<void> apply({
     required bool enabled,
     required List<double> gains,
+    double boostDb = 0.0,
   }) async {
     final ask = ++_asks;
     try {
@@ -74,6 +87,15 @@ class AndroidEqualizerEngine implements EqualizerEngine {
       // No song has been loaded yet; the player calls again once one has.
     } catch (error) {
       debugPrint('Equalizer could not be applied: $error');
+    }
+    try {
+      final activeBoost = enabled && boostDb > 0.05;
+      await loudnessEnhancer.setTargetGain(
+        activeBoost ? boostDb.clamp(0.0, 6.0) : 0.0,
+      );
+      await loudnessEnhancer.setEnabled(activeBoost);
+    } catch (_) {
+      // Devices without LoudnessEnhancer still use the 5-band EQ cleanly.
     }
   }
 }

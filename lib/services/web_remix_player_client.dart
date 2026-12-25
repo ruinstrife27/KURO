@@ -5,6 +5,7 @@ import 'package:http/http.dart' as http;
 import 'package:youtube_explode_dart/js_challenge.dart';
 import 'package:youtube_explode_dart/youtube_explode_dart.dart';
 
+import '../models/audio_stream_spec.dart';
 import 'rate_aware_youtube_http_client.dart';
 import 'youtube_access.dart';
 import 'youtube_ejs_solver.dart';
@@ -20,6 +21,8 @@ class WebRemixStream {
     required this.isMuxed,
     required this.bitrate,
     this.contentLength,
+    this.sampleRateHz,
+    this.loudnessDb,
   });
 
   final int tag;
@@ -28,10 +31,28 @@ class WebRemixStream {
   final bool isMuxed;
   final int bitrate;
   final int? contentLength;
+  final int? sampleRateHz;
+  final double? loudnessDb;
 
   bool get isAudioOnly => !isMuxed;
   bool get isFullLength => isMuxed;
   String get containerName => mimeType.contains('webm') ? 'webm' : 'mp4';
+  bool get isOpus =>
+      mimeType.toLowerCase().contains('opus') ||
+      mimeType.toLowerCase().contains('webm') ||
+      const {249, 250, 251, 774}.contains(tag);
+
+  AudioStreamSpec toSpec({String source = 'Direct'}) =>
+      AudioStreamSpec.fromItagAndMime(
+        itag: tag,
+        mimeType: mimeType,
+        bitrateBps: bitrate,
+        sampleRateHz: sampleRateHz,
+        loudnessDb: loudnessDb,
+        isAudioOnly: !isMuxed,
+        source: source,
+        fileSizeBytes: contentLength,
+      );
 }
 
 /// Outcome of querying YouTube Music's `WEB_REMIX` player for a video.
@@ -43,6 +64,7 @@ class WebRemixLookupResult {
     this.isUnavailable = false,
     this.reason,
     this.block,
+    this.loudnessDb,
   });
 
   final List<WebRemixStream> muxed;
@@ -51,6 +73,7 @@ class WebRemixLookupResult {
   final bool isUnavailable;
   final String? reason;
   final YoutubeBlockKind? block;
+  final double? loudnessDb;
 
   bool get isEmpty => muxed.isEmpty && audioOnly.isEmpty;
 }
@@ -152,6 +175,7 @@ class WebRemixPlayerClient {
         playerUrl: session.playerUrl,
         formats: response.formats,
         adaptiveFormats: response.adaptiveFormats,
+        loudnessDb: response.loudnessDb,
         priority: priority,
       );
     }
@@ -303,6 +327,7 @@ class WebRemixPlayerClient {
       bool isUnavailable,
       String? reason,
       YoutubeBlockKind? block,
+      double? loudnessDb,
       List<Map<String, dynamic>> formats,
       List<Map<String, dynamic>> adaptiveFormats,
     })?
@@ -364,6 +389,7 @@ class WebRemixPlayerClient {
           isUnavailable: false,
           reason: 'HTTP ${res.statusCode}',
           block: httpBlock,
+          loudnessDb: null,
           formats: const <Map<String, dynamic>>[],
           adaptiveFormats: const <Map<String, dynamic>>[],
         );
@@ -385,6 +411,7 @@ class WebRemixPlayerClient {
             isUnavailable: false,
             reason: reason,
             block: null,
+            loudnessDb: null,
             formats: const <Map<String, dynamic>>[],
             adaptiveFormats: const <Map<String, dynamic>>[],
           );
@@ -397,6 +424,7 @@ class WebRemixPlayerClient {
             isUnavailable: false,
             reason: reason,
             block: block,
+            loudnessDb: null,
             formats: const <Map<String, dynamic>>[],
             adaptiveFormats: const <Map<String, dynamic>>[],
           );
@@ -411,9 +439,24 @@ class WebRemixPlayerClient {
           isUnavailable: !isAge,
           reason: reason,
           block: null,
+          loudnessDb: null,
           formats: const <Map<String, dynamic>>[],
           adaptiveFormats: const <Map<String, dynamic>>[],
         );
+      }
+
+      double? loudnessDb;
+      final pc = root['playerConfig'];
+      if (pc is Map) {
+        final ac = pc['audioConfig'];
+        if (ac is Map) {
+          final rawLoudness = ac['loudnessDb'];
+          if (rawLoudness is num) {
+            loudnessDb = rawLoudness.toDouble();
+          } else if (rawLoudness != null) {
+            loudnessDb = double.tryParse('$rawLoudness');
+          }
+        }
       }
 
       final sd = root['streamingData'];
@@ -432,6 +475,7 @@ class WebRemixPlayerClient {
         isUnavailable: false,
         reason: null,
         block: null,
+        loudnessDb: loudnessDb,
         formats: asList(sd['formats']),
         adaptiveFormats: asList(sd['adaptiveFormats']),
       );
@@ -442,6 +486,7 @@ class WebRemixPlayerClient {
         isUnavailable: false,
         reason: 'Rate limited',
         block: YoutubeBlockKind.rateLimited,
+        loudnessDb: null,
         formats: const <Map<String, dynamic>>[],
         adaptiveFormats: const <Map<String, dynamic>>[],
       );
@@ -458,6 +503,7 @@ class WebRemixPlayerClient {
     required String playerUrl,
     required List<Map<String, dynamic>> formats,
     required List<Map<String, dynamic>> adaptiveFormats,
+    double? loudnessDb,
     SolverPriority priority = SolverPriority.playback,
   }) async {
     final pending = <
@@ -471,6 +517,7 @@ class WebRemixPlayerClient {
         bool isMuxed,
         int bitrate,
         int? contentLength,
+        int? sampleRateHz,
       })
     >[];
     final nChallenges = <String>[];
@@ -518,12 +565,22 @@ class WebRemixPlayerClient {
           sigChallenges.add(sigValue);
         }
 
-        final bitrate = fmt['bitrate'] is int
+        final rawAvg = fmt['averageBitrate'];
+        final avgBitrate = rawAvg is int
+            ? rawAvg
+            : int.tryParse('${rawAvg ?? ''}');
+        final rawBitrate = fmt['bitrate'] is int
             ? fmt['bitrate'] as int
             : int.tryParse('${fmt['bitrate'] ?? ''}') ?? 0;
+        final bitrate = (avgBitrate != null && avgBitrate > 0)
+            ? avgBitrate
+            : rawBitrate;
         final contentLength = fmt['contentLength'] is int
             ? fmt['contentLength'] as int
             : int.tryParse('${fmt['contentLength'] ?? ''}');
+        final sampleRateHz = fmt['audioSampleRate'] is int
+            ? fmt['audioSampleRate'] as int
+            : int.tryParse('${fmt['audioSampleRate'] ?? ''}');
         pending.add((
           tag: itag,
           uri: uri,
@@ -534,6 +591,7 @@ class WebRemixPlayerClient {
           isMuxed: isMuxed,
           bitrate: bitrate,
           contentLength: contentLength,
+          sampleRateHz: sampleRateHz,
         ));
       }
     }
@@ -576,6 +634,8 @@ class WebRemixPlayerClient {
         isMuxed: item.isMuxed,
         bitrate: item.bitrate,
         contentLength: item.contentLength,
+        sampleRateHz: item.sampleRateHz,
+        loudnessDb: loudnessDb,
       );
       if (item.isMuxed) {
         muxed.add(resolved);
@@ -584,6 +644,10 @@ class WebRemixPlayerClient {
       }
     }
 
-    return WebRemixLookupResult(muxed: muxed, audioOnly: audioOnly);
+    return WebRemixLookupResult(
+      muxed: muxed,
+      audioOnly: audioOnly,
+      loudnessDb: loudnessDb,
+    );
   }
 }
