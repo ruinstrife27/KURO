@@ -8,6 +8,7 @@ import 'package:flutter/widgets.dart';
 
 import 'dart:math';
 import 'package:just_audio/just_audio.dart';
+import '../models/audio_stream_spec.dart';
 import '../models/playback_snapshot.dart';
 import '../models/song_model.dart';
 import '../models/lyric_line.dart';
@@ -18,6 +19,7 @@ import '../services/curated_radio_source.dart';
 import '../services/radio_queue_source.dart';
 import '../services/artist_key.dart';
 import '../services/audio_equalizer.dart';
+import '../services/audio_focus_service.dart';
 import '../services/load_watchdog.dart';
 import '../services/network_probe.dart';
 import '../services/playback_transition_rules.dart';
@@ -55,6 +57,8 @@ class PlayerTestHooks {
     this.alternateOf,
     this.setSkipSilence,
     this.setVolume,
+    this.setPitch,
+    this.streamSpecFor,
     this.saveForOffline,
     this.saveAfter,
     this.youtubeBlock,
@@ -62,6 +66,12 @@ class PlayerTestHooks {
 
   /// Stands in for YouTube access block detection in unit tests.
   final YoutubeBlockKind? Function()? youtubeBlock;
+
+  /// Stands in for the player's pitch control in unit tests.
+  final Future<void> Function(double pitch)? setPitch;
+
+  /// Supplies an [AudioStreamSpec] for stubbed [loadAudio] tests.
+  final AudioStreamSpec? Function(SongModel song)? streamSpecFor;
 
   /// Stands in for saving a streamed song for offline replays, so tests can see
   /// which songs were saved and when.
@@ -164,7 +174,9 @@ class PlayerProvider extends ChangeNotifier {
     // Tuned for low-latency starts: small start threshold, bounded buffer.
     _player = AudioPlayer(
       audioPipeline: engine is AndroidEqualizerEngine
-          ? AudioPipeline(androidAudioEffects: [engine.effect])
+          ? AudioPipeline(
+              androidAudioEffects: [engine.effect, engine.loudnessEnhancer],
+            )
           : null,
       audioLoadConfiguration: const AudioLoadConfiguration(
         androidLoadControl: AndroidLoadControl(
@@ -361,7 +373,17 @@ class PlayerProvider extends ChangeNotifier {
     return i < 0 ? 0 : i;
   }
 
-  int _prefetchAhead = 2; // number of upcoming tracks to pre-resolve/prefetch
+  int _prefetchAhead = 3; // number of upcoming tracks to pre-resolve/prefetch
+  int get prefetchAhead => _prefetchAhead;
+
+  Future<void> setPrefetchAhead(int count) async {
+    final clamped = count.clamp(0, 5);
+    if (_prefetchAhead == clamped) return;
+    _prefetchAhead = clamped;
+    notifyListeners();
+    if (_prefetchAhead > 0) warmUpcoming();
+    await _storageService.setPrefetchAheadCount(_prefetchAhead);
+  }
 
   // Explicit queue state
   List<SongModel> _queue = [];
@@ -496,15 +518,45 @@ class PlayerProvider extends ChangeNotifier {
     notifyListeners();
   }
 
-  // Equalizer State
+  // Equalizer & DSP State
   bool _isEqualizerEnabled = false;
   String _equalizerPreset = 'Flat';
   List<double> _equalizerBands = [0.0, 0.0, 0.0, 0.0, 0.0];
+  double _equalizerPreampDb = 0.0;
+  bool _equalizerPreventClipping = true;
+  Map<String, List<double>> _customEqualizerPresets = {};
   bool _equalizerUserModified = false; // prevent background prefs overwrite
+
+  bool _volumeNormalization = false;
+  bool _naturalPitch = false;
+  String _audioFocusMode = AudioFocusMode.duck;
+  AudioStreamSpec? _activeStreamSpec;
 
   bool get isEqualizerEnabled => _isEqualizerEnabled;
   String get equalizerPreset => _equalizerPreset;
   List<double> get equalizerBands => List.unmodifiable(_equalizerBands);
+  double get equalizerPreampDb => _equalizerPreampDb;
+  bool get equalizerPreventClipping => _equalizerPreventClipping;
+  Map<String, List<double>> get customEqualizerPresets =>
+      Map.unmodifiable(_customEqualizerPresets);
+  Map<String, List<double>> get allEqualizerPresets => {
+    ...equalizerPresets,
+    ..._customEqualizerPresets,
+  };
+  double get effectiveEqualizerPreampDb => LoudnessNormalizer.effectivePreampDb(
+    preampDb: _equalizerPreampDb,
+    preventClipping: _equalizerPreventClipping,
+    eqEnabled: _isEqualizerEnabled,
+    bands: _equalizerBands,
+  );
+
+  bool get volumeNormalization => _volumeNormalization;
+  bool get naturalPitch => _naturalPitch;
+  String get audioFocusMode => _audioFocusMode;
+
+  /// Technical signal-path info (codec, bitrate, sample rate, loudness) for the
+  /// track currently loaded or playing.
+  AudioStreamSpec? get activeStreamSpec => _activeStreamSpec;
 
   // Controls
   bool _isShuffle = false;
@@ -762,17 +814,27 @@ class PlayerProvider extends ChangeNotifier {
       _sleepDefaultMinutes = await _storageService.getSleepDefaultMinutes();
       _sleepFadeOut = await _storageService.getSleepFadeOut();
       _songFadeSeconds = await _storageService.getSongFadeSeconds();
+      _volumeNormalization = await _storageService.getVolumeNormalization();
+      _naturalPitch = await _storageService.getNaturalPitch();
+      _audioFocusMode = await _storageService.getAudioFocusMode();
+      unawaited(AudioFocusService.apply(_audioFocusMode));
       if (_skipSilence) unawaited(_applySkipSilence());
     } catch (_) {}
     bool loadEqualizer = false;
     bool? enabled;
     String? preset;
     List<double>? bands;
+    double? preampDb;
+    bool? preventClipping;
+    Map<String, List<double>>? customPresets;
     try {
+      customPresets = await _storageService.loadCustomEqualizerPresets();
       if (!_equalizerUserModified) {
         enabled = await _storageService.getEqualizerEnabled();
         preset = await _storageService.getEqualizerPreset();
         bands = await _storageService.getEqualizerBands();
+        preampDb = await _storageService.getEqualizerPreampDb();
+        preventClipping = await _storageService.getEqualizerPreventClipping();
         loadEqualizer = true;
       }
     } catch (_) {}
@@ -783,13 +845,21 @@ class PlayerProvider extends ChangeNotifier {
     try {
       _prefetchAhead = await _storageService.getPrefetchAheadCount();
     } catch (_) {
-      _prefetchAhead = 2;
+      _prefetchAhead = 3;
+    }
+    if (customPresets != null && _customEqualizerPresets.isEmpty) {
+      _customEqualizerPresets = customPresets;
     }
     if (loadEqualizer && !_equalizerUserModified) {
       _isEqualizerEnabled = enabled ?? _isEqualizerEnabled;
       _equalizerPreset = preset ?? _equalizerPreset;
       _equalizerBands = bands ?? _equalizerBands;
+      _equalizerPreampDb = preampDb ?? _equalizerPreampDb;
+      _equalizerPreventClipping = preventClipping ?? _equalizerPreventClipping;
       unawaited(_applyEqualizer());
+      unawaited(_pushVolume());
+    } else {
+      unawaited(_pushVolume());
     }
     notifyListeners();
   }
@@ -797,16 +867,21 @@ class PlayerProvider extends ChangeNotifier {
   /// Sends the saved switch and gains to the sound. Called whenever either
   /// changes, when the saved values arrive, and once audio is loaded (the phone
   /// only reports its bands then).
-  Future<void> _applyEqualizer() => _equalizerEngine.apply(
-    enabled: _isEqualizerEnabled,
-    gains: List<double>.of(_equalizerBands),
-  );
+  Future<void> _applyEqualizer() {
+    final netPreamp = effectiveEqualizerPreampDb;
+    return _equalizerEngine.apply(
+      enabled: _isEqualizerEnabled,
+      gains: List<double>.of(_equalizerBands),
+      boostDb: netPreamp > 0 ? netPreamp : 0.0,
+    );
+  }
 
   Future<void> setEqualizerEnabled(bool enabled) async {
     _isEqualizerEnabled = enabled;
     _equalizerUserModified = true;
     notifyListeners();
     unawaited(_applyEqualizer());
+    unawaited(_pushVolume());
     await _storageService.setEqualizerEnabled(enabled);
   }
 
@@ -823,10 +898,11 @@ class PlayerProvider extends ChangeNotifier {
   Future<void> setEqualizerPreset(String preset) async {
     _equalizerPreset = preset;
     _equalizerUserModified = true;
-    final gains = equalizerPresets[preset];
+    final gains = equalizerPresets[preset] ?? _customEqualizerPresets[preset];
     if (gains != null) _equalizerBands = List<double>.from(gains);
     notifyListeners();
     unawaited(_applyEqualizer());
+    unawaited(_pushVolume());
     if (gains != null) await _storageService.setEqualizerBands(_equalizerBands);
     await _storageService.setEqualizerPreset(preset);
   }
@@ -838,8 +914,92 @@ class PlayerProvider extends ChangeNotifier {
     _equalizerUserModified = true;
     notifyListeners();
     unawaited(_applyEqualizer());
+    unawaited(_pushVolume());
     await _storageService.setEqualizerBands(_equalizerBands);
     await _storageService.setEqualizerPreset('Custom');
+  }
+
+  Future<void> setEqualizerPreampDb(double db) async {
+    final clamped = db.clamp(-6.0, 6.0).toDouble();
+    if ((_equalizerPreampDb - clamped).abs() < 0.01) return;
+    _equalizerPreampDb = clamped;
+    _equalizerUserModified = true;
+    notifyListeners();
+    unawaited(_applyEqualizer());
+    unawaited(_pushVolume());
+    await _storageService.setEqualizerPreampDb(_equalizerPreampDb);
+  }
+
+  Future<void> setEqualizerPreventClipping(bool on) async {
+    if (_equalizerPreventClipping == on) return;
+    _equalizerPreventClipping = on;
+    _equalizerUserModified = true;
+    notifyListeners();
+    unawaited(_applyEqualizer());
+    unawaited(_pushVolume());
+    await _storageService.setEqualizerPreventClipping(on);
+  }
+
+  /// Saves the current 5-band curve under [name] as a custom headphone/EQ
+  /// preset and activates it. Returns false if [name] is empty or collides with
+  /// a built-in preset name.
+  Future<bool> saveCustomEqualizerPreset(String name) async {
+    final clean = name.trim();
+    if (clean.isEmpty || clean.toLowerCase() == 'custom') return false;
+    if (equalizerPresets.keys.any(
+      (k) => k.toLowerCase() == clean.toLowerCase(),
+    )) {
+      return false;
+    }
+    _customEqualizerPresets = {
+      ..._customEqualizerPresets,
+      clean: List<double>.of(_equalizerBands),
+    };
+    _equalizerPreset = clean;
+    _equalizerUserModified = true;
+    notifyListeners();
+    await _storageService.saveCustomEqualizerPresets(_customEqualizerPresets);
+    await _storageService.setEqualizerPreset(clean);
+    return true;
+  }
+
+  /// Deletes a saved custom EQ preset by [name].
+  Future<void> deleteCustomEqualizerPreset(String name) async {
+    if (!_customEqualizerPresets.containsKey(name)) return;
+    final next = Map<String, List<double>>.of(_customEqualizerPresets)
+      ..remove(name);
+    _customEqualizerPresets = next;
+    if (_equalizerPreset == name) {
+      _equalizerPreset = 'Custom';
+      await _storageService.setEqualizerPreset('Custom');
+    }
+    notifyListeners();
+    await _storageService.saveCustomEqualizerPresets(_customEqualizerPresets);
+  }
+
+  Future<void> setVolumeNormalization(bool on) async {
+    if (_volumeNormalization == on) return;
+    _volumeNormalization = on;
+    notifyListeners();
+    unawaited(_pushVolume());
+    await _storageService.setVolumeNormalization(on);
+  }
+
+  Future<void> setNaturalPitch(bool on) async {
+    if (_naturalPitch == on) return;
+    _naturalPitch = on;
+    notifyListeners();
+    await _applyPitch();
+    await _storageService.setNaturalPitch(on);
+  }
+
+  Future<void> setAudioFocusMode(String mode) async {
+    final clean = AudioFocusMode.normalise(mode);
+    if (_audioFocusMode == clean) return;
+    _audioFocusMode = clean;
+    notifyListeners();
+    await AudioFocusService.apply(clean);
+    await _storageService.setAudioFocusMode(clean);
   }
 
   // ---- Smart radio ---------------------------------------------------------
@@ -1580,6 +1740,7 @@ class PlayerProvider extends ChangeNotifier {
     }
     _currentStreamIsFullLength = true;
     _currentStreamClient = null;
+    _activeStreamSpec = null;
     _startWatchdog(song, gen);
 
     final startPos = (resumeFrom != null && resumeFrom > Duration.zero)
@@ -1616,6 +1777,10 @@ class PlayerProvider extends ChangeNotifier {
         await _handleLoadFailure(song, gen);
         return;
       }
+      if (_hooks.loadAudio != null && _hooks.streamSpecFor != null) {
+        _activeStreamSpec = _hooks.streamSpecFor!(song);
+      }
+      unawaited(_pushVolume());
 
       if (startPos > Duration.zero) {
         final knownDur = _player.duration ?? song.duration;
@@ -2008,6 +2173,10 @@ class PlayerProvider extends ChangeNotifier {
         );
         _currentStreamIsFullLength = true;
         _currentStreamClient = 'LOCAL';
+        _activeStreamSpec = await _storageService.resolveLocalStreamSpec(
+          song.id,
+          duration: song.duration,
+        );
         return isStale() ? null : true;
       } catch (e, st) {
         if (isStale()) return null;
@@ -2056,6 +2225,12 @@ class PlayerProvider extends ChangeNotifier {
             if (isStale()) return null;
             _currentStreamIsFullLength = true;
             _currentStreamClient = 'LOCAL';
+            _activeStreamSpec =
+                fastCandidate.spec ??
+                await _storageService.resolveLocalStreamSpec(
+                  song.id,
+                  duration: song.duration,
+                );
             return true;
           } catch (e, st) {
             if (isStale()) return null;
@@ -2081,6 +2256,12 @@ class PlayerProvider extends ChangeNotifier {
             if (isStale()) return null;
             _currentStreamIsFullLength = fastCandidate.isFullLength;
             _currentStreamClient = fastCandidate.client;
+            _activeStreamSpec =
+                fastCandidate.spec ??
+                StreamCandidate.infer(
+                  fastCandidate.url,
+                  client: fastCandidate.client,
+                ).spec;
             DebugLogService().player(
               'PlayerProvider',
               'FastStart candidate loaded successfully',
@@ -2155,6 +2336,12 @@ class PlayerProvider extends ChangeNotifier {
           if (isStale()) return null;
           _currentStreamIsFullLength = true;
           _currentStreamClient = 'LOCAL';
+          _activeStreamSpec =
+              candidate.spec ??
+              await _storageService.resolveLocalStreamSpec(
+                song.id,
+                duration: song.duration,
+              );
           return true;
         } catch (e, st) {
           if (isStale()) return null;
@@ -2181,6 +2368,12 @@ class PlayerProvider extends ChangeNotifier {
           if (isStale()) return null;
           _currentStreamIsFullLength = candidate.isFullLength;
           _currentStreamClient = candidate.client;
+          _activeStreamSpec =
+              candidate.spec ??
+              StreamCandidate.infer(
+                candidate.url,
+                client: candidate.client,
+              ).spec;
           DebugLogService().player(
             'PlayerProvider',
             'AudioSource.uri loaded successfully (${candidate.client})',
@@ -2260,6 +2453,8 @@ class PlayerProvider extends ChangeNotifier {
       }
       _currentStreamIsFullLength = true;
       _currentStreamClient = full.client;
+      _activeStreamSpec = full.spec ?? _activeStreamSpec;
+      unawaited(_pushVolume());
       _sourceSet = true;
       if (wasPlaying) {
         unawaited(_player.play().catchError((Object _) {}));
@@ -3006,6 +3201,7 @@ class PlayerProvider extends ChangeNotifier {
     _failedIds.clear();
     _radioAddedIds.clear();
     _queueLabel = null;
+    _activeStreamSpec = null;
     _queue.clear();
     _originalQueue.clear();
     _currentIndex = -1;
@@ -3052,6 +3248,19 @@ class PlayerProvider extends ChangeNotifier {
         'Playback speed not applied (${e.runtimeType})',
       );
     }
+    await _applyPitch();
+  }
+
+  Future<void> _applyPitch() async {
+    final targetPitch = _naturalPitch ? _playbackSpeed : 1.0;
+    try {
+      final hook = _hooks.setPitch;
+      if (hook != null) {
+        await hook(targetPitch);
+      } else {
+        await _player.setPitch(targetPitch);
+      }
+    } catch (_) {}
   }
 
   /// Steps to the next speed in [speedChoices], round to the first.
@@ -3075,10 +3284,21 @@ class PlayerProvider extends ChangeNotifier {
   double _sentVolume = 1;
   Timer? _fadeInTimer;
 
-  /// Sends the volume the player should have: the sleep timer's fade and the
-  /// song fade together.
+  /// Sends the volume the player should have: the sleep timer's fade, the
+  /// song fade, loudness normalization, and negative EQ pre-amp headroom
+  /// composed together.
   Future<void> _pushVolume() async {
-    final volume = (_sleepVolume * _fadeVolume).clamp(0.0, 1.0);
+    final normGain = _volumeNormalization
+        ? LoudnessNormalizer.gainFor(_activeStreamSpec?.loudnessDb)
+        : 1.0;
+    final headroomGain = LoudnessNormalizer.dbToLinearAttenuation(
+      effectiveEqualizerPreampDb,
+    );
+    final volume =
+        (_sleepVolume * _fadeVolume * normGain * headroomGain).clamp(0.0, 1.0);
+    if ((volume - _sentVolume).abs() < 0.0005 && volume != 0 && volume != 1) {
+      return;
+    }
     if (volume == _sentVolume) return;
     _sentVolume = volume;
     try {

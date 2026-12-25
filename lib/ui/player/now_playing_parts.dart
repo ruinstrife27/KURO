@@ -20,11 +20,18 @@ class NowPlayingScrubber extends StatefulWidget {
     required this.position,
     required this.duration,
     required this.onSeek,
+    this.badgeLabel,
+    this.onBadgeTap,
   });
 
   final Duration position;
   final Duration duration;
   final ValueChanged<Duration> onSeek;
+
+  /// Optional live signal-path pill (e.g. `"OPUS · 160 kbps"`) centered between
+  /// the elapsed and remaining times.
+  final String? badgeLabel;
+  final VoidCallback? onBadgeTap;
 
   /// How far a screen reader's increase and decrease move the song.
   static const accessibleStep = Duration(seconds: 10);
@@ -167,6 +174,55 @@ class _NowPlayingScrubberState extends State<NowPlayingScrubber> {
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
                   Text(Formatters.formatDuration(shownTime), style: labelStyle),
+                  if (widget.badgeLabel != null &&
+                      widget.badgeLabel!.isNotEmpty)
+                    Flexible(
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 8),
+                        child: Semantics(
+                          button: widget.onBadgeTap != null,
+                          label: 'Audio quality: ${widget.badgeLabel}',
+                          child: ExcludeSemantics(
+                            child: GestureDetector(
+                              behavior: HitTestBehavior.opaque,
+                              onTap: widget.onBadgeTap == null
+                                  ? null
+                                  : () {
+                                      KuroHaptics.tick();
+                                      widget.onBadgeTap!();
+                                    },
+                              child: Container(
+                                key: const ValueKey('audio_signal_badge'),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 7,
+                                  vertical: 1.5,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: kuro.ink.withOpacity(0.10),
+                                  borderRadius: BorderRadius.circular(5),
+                                  border: Border.all(
+                                    color: kuro.ink.withOpacity(0.16),
+                                    width: 0.6,
+                                  ),
+                                ),
+                                child: Text(
+                                  widget.badgeLabel!,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    color: kuro.ink.withOpacity(0.76),
+                                    fontSize: 10,
+                                    fontWeight: FontWeight.w800,
+                                    letterSpacing: 0.4,
+                                    fontFeatures: _tabular,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
                   Text(
                     _canSeek
                         ? '-${Formatters.formatDuration(remaining)}'

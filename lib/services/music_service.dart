@@ -8,6 +8,7 @@ import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:youtube_explode_dart/youtube_explode_dart.dart' hide SearchFilter;
 
+import '../models/audio_stream_spec.dart';
 import '../models/song_model.dart';
 import '../models/queue_result.dart';
 import '../models/similar_recommendation.dart';
@@ -35,33 +36,46 @@ class StreamCandidate {
     required this.url,
     required this.client,
     required this.isFullLength,
+    this.spec,
   });
 
   final String url;
   final String client;
   final bool isFullLength;
+  final AudioStreamSpec? spec;
 
   bool get isCapped => !isFullLength;
   bool get isLocal => url.startsWith('file://');
+  bool get isWebRemix => client.startsWith('WEB_REMIX');
 
   /// Infers candidate metadata from a raw URL (e.g. test hooks or fallbacks).
   factory StreamCandidate.infer(String url, {String? client}) {
     if (url.startsWith('file://')) {
+      final path = url.replaceFirst('file://', '');
       return StreamCandidate(
         url: url,
         client: client ?? 'LOCAL',
         isFullLength: true,
+        spec: AudioStreamSpec.fromLocalFile(path),
       );
     }
     final uri = Uri.tryParse(url);
     final c = uri?.queryParameters['c']?.toUpperCase();
     final itag = uri?.queryParameters['itag'];
+    final itagNum = itag == null ? null : int.tryParse(itag);
     final mime = (uri?.queryParameters['mime'] ?? '').toLowerCase();
+    final clen = int.tryParse(uri?.queryParameters['clen'] ?? '');
     if (c == 'WEB_REMIX' && (itag == '18' || mime.startsWith('video/'))) {
       return StreamCandidate(
         url: url,
         client: client ?? 'WEB_REMIX itag ${itag ?? '18'}',
         isFullLength: true,
+        spec: AudioStreamSpec.fromItagAndMime(
+          itag: itagNum ?? 18,
+          mimeType: mime,
+          isAudioOnly: false,
+          fileSizeBytes: clen,
+        ),
       );
     }
     if (c == 'ANDROID' ||
@@ -72,9 +86,14 @@ class StreamCandidate {
         url: url,
         client: client ?? '$c${itag != null ? ' itag $itag' : ''}',
         isFullLength: false,
+        spec: AudioStreamSpec.fromItagAndMime(
+          itag: itagNum,
+          mimeType: mime,
+          fileSizeBytes: clen,
+        ),
       );
     }
-    const adaptiveAudioItags = {'139', '140', '141', '249', '250', '251'};
+    const adaptiveAudioItags = {'139', '140', '141', '249', '250', '251', '774'};
     if (uri != null &&
         uri.host.endsWith('googlevideo.com') &&
         (mime.startsWith('audio/') || adaptiveAudioItags.contains(itag))) {
@@ -84,12 +103,25 @@ class StreamCandidate {
             client ??
             '${c ?? 'ADAPTIVE'}${itag != null ? ' itag $itag' : ''}',
         isFullLength: false,
+        spec: AudioStreamSpec.fromItagAndMime(
+          itag: itagNum,
+          mimeType: mime,
+          isAudioOnly: true,
+          fileSizeBytes: clen,
+        ),
       );
     }
     return StreamCandidate(
       url: url,
       client: client ?? (itag != null ? 'itag $itag' : 'DIRECT'),
       isFullLength: true,
+      spec: itagNum == null && mime.isEmpty
+          ? null
+          : AudioStreamSpec.fromItagAndMime(
+              itag: itagNum,
+              mimeType: mime,
+              fileSizeBytes: clen,
+            ),
     );
   }
 }
@@ -593,6 +625,7 @@ class MusicService {
       url: best.url.toString(),
       client: 'WEB_REMIX itag ${best.tag}',
       isFullLength: true,
+      spec: best.toSpec(source: 'Direct'),
     );
     final existing = _streamCache[videoId];
     final updated = <StreamCandidate>[
@@ -624,11 +657,16 @@ class MusicService {
     if (!bypassCache) {
       final localPath = await StorageService().getLocalCachedPath(videoId);
       if (localPath != null) {
+        final localSpec = await StorageService().resolveLocalStreamSpec(
+          videoId,
+          duration: duration,
+        );
         return [
           StreamCandidate(
             url: 'file://$localPath',
             client: 'LOCAL',
             isFullLength: true,
+            spec: localSpec,
           ),
         ];
       }
@@ -791,13 +829,25 @@ class MusicService {
         DebugLogService().error('MusicService', 'Self‑healing failed for $videoId', error: e, stackTrace: st);
       }
     }
-    // Always order full-length candidates ahead of capped URLs.
-    final ordered = [
-      for (final c in candidates)
-        if (c.isFullLength) c,
-      for (final c in candidates)
-        if (!c.isFullLength) c,
-    ];
+    // Default: order full-length candidates ahead of capped URLs for instant,
+    // uninterrupted playback. When the listener explicitly turns on "Prefer
+    // pure audio streams", keep WEB_REMIX audio-only candidates ahead of muxed
+    // itag 18 (PlayerProvider hot-swaps to full-length if an adaptive stream
+    // ever hits a mid-stream cap).
+    final preferPure = await _storageService.getPreferPureAudio();
+    final ordered = preferPure
+        ? [
+            for (final c in candidates)
+              if (c.isFullLength || c.isWebRemix) c,
+            for (final c in candidates)
+              if (!c.isFullLength && !c.isWebRemix) c,
+          ]
+        : [
+            for (final c in candidates)
+              if (c.isFullLength) c,
+            for (final c in candidates)
+              if (!c.isFullLength) c,
+          ];
     // Cache result
     if (ordered.isNotEmpty) {
       if (!_alternates.containsKey(videoId)) _failures.remove(videoId);
@@ -893,11 +943,16 @@ class MusicService {
         );
         return const [];
       }
+      final preferPure = await _storageService.getPreferPureAudio();
+      final codecPref = await _storageService.getPreferredAudioCodec();
       final orderedRemix = StreamQuality.playOrder<WebRemixStream>(
         openable: remix.muxed,
         soundOnly: remix.audioOnly,
         quality: await _quality(),
         bitsPerSecond: (s) => s.bitrate,
+        preferPureAudio: preferPure,
+        isPreferredCodec: (s) =>
+            codecPref == AudioCodecPreference.aac ? !s.isOpus : s.isOpus,
       );
       if (orderedRemix.isNotEmpty) {
         _lastDirectBlocks.remove(videoId);
@@ -910,6 +965,7 @@ class MusicService {
                   ? 'WEB_REMIX itag ${s.tag}'
                   : 'WEB_REMIX itag ${s.tag} (adaptive)',
               isFullLength: s.isFullLength,
+              spec: s.toSpec(source: 'Direct'),
             ),
         ];
       }
@@ -991,11 +1047,21 @@ class MusicService {
     // The stream the player can open at once goes first. Sound-only streams
     // answer the player's plain request with HTTP 403 and it retries each for
     // seconds before trying the next, which is what made Next slow.
+    final preferPure = await _storageService.getPreferPureAudio();
+    final codecPref = await _storageService.getPreferredAudioCodec();
     final ordered = StreamQuality.playOrder<StreamInfo>(
       openable: manifest.muxed,
       soundOnly: manifest.audioOnly,
       quality: quality,
       bitsPerSecond: (s) => s.bitrate.bitsPerSecond,
+      preferPureAudio: preferPure,
+      isPreferredCodec: (s) {
+        final isOpus =
+            s.codec.subtype.toLowerCase().contains('webm') ||
+            s.codec.toString().toLowerCase().contains('opus') ||
+            const {249, 250, 251, 774}.contains(s.tag);
+        return codecPref == AudioCodecPreference.aac ? !isOpus : isOpus;
+      },
     );
     for (final s in ordered) {
       final url = s.url.toString();
@@ -1007,6 +1073,14 @@ class MusicService {
           client: '$clientParam itag ${s.tag}',
           // Mobile adaptive/androidSdkless/iOS clients are capped around ~1 MB.
           isFullLength: false,
+          spec: AudioStreamSpec.fromItagAndMime(
+            itag: s.tag,
+            mimeType: s.codec.toString(),
+            bitrateBps: s.bitrate.bitsPerSecond,
+            isAudioOnly: s is AudioOnlyStreamInfo,
+            source: 'Direct',
+            fileSizeBytes: s.size.totalBytes,
+          ),
         ),
       );
     }
@@ -1072,11 +1146,16 @@ class MusicService {
       if (!remix.isEmpty) {
         _lastDirectBlocks.remove(videoId);
         _monitor.recordSuccess('Stream lookup');
+        final preferPure = await _storageService.getPreferPureAudio();
+        final codecPref = await _storageService.getPreferredAudioCodec();
         final orderedRemix = StreamQuality.playOrder<WebRemixStream>(
           openable: remix.muxed,
           soundOnly: remix.audioOnly,
           quality: await _quality(),
           bitsPerSecond: (s) => s.bitrate,
+          preferPureAudio: preferPure,
+          isPreferredCodec: (s) =>
+              codecPref == AudioCodecPreference.aac ? !s.isOpus : s.isOpus,
         );
         if (orderedRemix.isNotEmpty) {
           return [
@@ -1087,6 +1166,7 @@ class MusicService {
                     ? 'WEB_REMIX (auth) itag ${s.tag}'
                     : 'WEB_REMIX (auth) itag ${s.tag} (adaptive)',
                 isFullLength: s.isFullLength,
+                spec: s.toSpec(source: 'Account'),
               ),
           ];
         }
@@ -1201,10 +1281,12 @@ class MusicService {
   }) async {
     final local = await StorageService().getLocalCachedPath(videoId);
     if (local != null) {
+      final localSpec = await StorageService().resolveLocalStreamSpec(videoId);
       return StreamCandidate(
         url: 'file://$local',
         client: 'LOCAL',
         isFullLength: true,
+        spec: localSpec,
       );
     }
     final cached = _streamCache[videoId];

@@ -25,15 +25,40 @@ class StreamQuality {
   static List<T> order<T>(
     Iterable<T> streams,
     String quality,
-    int Function(T stream) bitsPerSecond,
-  ) {
+    int Function(T stream) bitsPerSecond, {
+    bool Function(T stream)? isPreferredCodec,
+  }) {
     final list = streams.toList();
+    int compareHighFirst(T a, T b) {
+      final rateA = bitsPerSecond(a);
+      final rateB = bitsPerSecond(b);
+      if (isPreferredCodec != null && rateA > 0 && rateB > 0) {
+        final hi = rateA > rateB ? rateA : rateB;
+        final lo = rateA > rateB ? rateB : rateA;
+        // Prefer the chosen codec within the same fidelity tier (e.g. 160 kbps
+        // Opus vs 128 kbps AAC), without putting a 48 kbps fallback ahead of
+        // a 160 kbps stream.
+        if (lo / hi >= 0.65) {
+          final pa = isPreferredCodec(a);
+          final pb = isPreferredCodec(b);
+          if (pa != pb) return pa ? -1 : 1;
+        }
+      }
+      return rateB.compareTo(rateA);
+    }
+
+    int compareLowFirst(T a, T b) {
+      final byRate = bitsPerSecond(a).compareTo(bitsPerSecond(b));
+      if (byRate != 0 || isPreferredCodec == null) return byRate;
+      final pa = isPreferredCodec(a);
+      final pb = isPreferredCodec(b);
+      if (pa == pb) return 0;
+      return pa ? -1 : 1;
+    }
+
     final aim = targetBitsPerSecond(normalise(quality));
     if (aim == 0) {
-      return _sorted(
-        list,
-        (a, b) => bitsPerSecond(b).compareTo(bitsPerSecond(a)),
-      );
+      return _sorted(list, compareHighFirst);
     }
     final limit = aim * 1.2;
     final within = [
@@ -45,11 +70,8 @@ class StreamQuality {
         if (bitsPerSecond(s) > limit) s,
     ];
     return [
-      ..._sorted(
-        within,
-        (a, b) => bitsPerSecond(b).compareTo(bitsPerSecond(a)),
-      ),
-      ..._sorted(above, (a, b) => bitsPerSecond(a).compareTo(bitsPerSecond(b))),
+      ..._sorted(within, compareHighFirst),
+      ..._sorted(above, compareLowFirst),
     ];
   }
 
@@ -67,12 +89,23 @@ class StreamQuality {
     required Iterable<T> soundOnly,
     required String quality,
     required int Function(T stream) bitsPerSecond,
+    bool preferPureAudio = false,
+    bool Function(T stream)? isPreferredCodec,
   }) {
     final lightestFirst = _sorted(
       openable.toList(),
       (a, b) => bitsPerSecond(a).compareTo(bitsPerSecond(b)),
     );
-    return [...lightestFirst, ...order(soundOnly, quality, bitsPerSecond)];
+    final orderedSound = order(
+      soundOnly,
+      quality,
+      bitsPerSecond,
+      isPreferredCodec: isPreferredCodec,
+    );
+    if (preferPureAudio && orderedSound.isNotEmpty) {
+      return [...orderedSound, ...lightestFirst];
+    }
+    return [...lightestFirst, ...orderedSound];
   }
 
   /// How many streams a download tries before it gives up on the song.
@@ -97,14 +130,18 @@ class StreamQuality {
     required Iterable<T> withPicture,
     required String quality,
     required int Function(T stream) bitsPerSecond,
+    bool Function(T stream)? isPreferredCodec,
   }) {
     final lightestFirst = _sorted(
       withPicture.toList(),
       (a, b) => bitsPerSecond(a).compareTo(bitsPerSecond(b)),
     );
-    final sound = order(soundOnly, quality, bitsPerSecond)
-        .take(lightestFirst.isEmpty ? downloadTries : soundOnlyDownloadTries)
-        .toList();
+    final sound = order(
+      soundOnly,
+      quality,
+      bitsPerSecond,
+      isPreferredCodec: isPreferredCodec,
+    ).take(lightestFirst.isEmpty ? downloadTries : soundOnlyDownloadTries).toList();
     return [
       ...sound,
       ...lightestFirst.take(downloadTries - sound.length),

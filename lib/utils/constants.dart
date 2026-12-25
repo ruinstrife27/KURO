@@ -101,6 +101,20 @@ class AppConstants {
   static const String keyFollowSystemTheme = 'kuro_follow_system_theme';
   static const String keyKeepScreenOnLyrics = 'kuro_keep_screen_on_lyrics';
   static const String keyResumeOnHeadphones = 'kuro_resume_on_headphones';
+  static const String keyPreferPureAudio = 'kuro_prefer_pure_audio';
+  static const String keyPreferredAudioCodec = 'kuro_preferred_audio_codec';
+  static const String keyVolumeNormalization = 'kuro_volume_normalization';
+  static const String keyShowAudioBadge = 'kuro_show_audio_badge';
+  static const String keyNaturalPitch = 'kuro_natural_pitch';
+  static const String keyAudioFocusMode = 'kuro_audio_focus_mode';
+  static const String keyPrefetchAhead = 'kuro_prefetch_ahead';
+  static const String keyConfirmReplaceQueue = 'kuro_confirm_replace_queue';
+  static const String keyEqualizerPreampDb = 'kuro_equalizer_preamp_db';
+  static const String keyEqualizerPreventClipping =
+      'kuro_equalizer_prevent_clipping';
+  static const String keyCustomEqualizerPresets = 'kuro_custom_eq_presets';
+  static const String keyDownloadedStreamSpecs =
+      'kuro_downloaded_stream_specs';
 
   // Optional Fallback Backend URL & Client Key (supplied at build time via --dart-define-from-file)
   static const String defaultRenderUrl =

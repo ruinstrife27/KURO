@@ -25,6 +25,7 @@ import '../player/player_backdrop.dart';
 import '../player/player_deck_geometry.dart';
 import '../player/player_route.dart';
 import '../player/queue_panel.dart';
+import '../player/song_info_sheet.dart';
 import '../player/track_actions.dart';
 import '../player/track_options_sheet.dart';
 import '../widgets/kuro_image.dart';
@@ -462,13 +463,25 @@ class _PlayerScreenState extends State<PlayerScreen>
                 ),
                 // Only the scrubber follows the position; the
                 // rest of the page waits for a real change.
-                ValueListenableBuilder<Duration>(
-                  valueListenable: player.positionListenable,
-                  builder: (context, position, _) => NowPlayingScrubber(
-                    position: position,
-                    duration: player.duration,
-                    onSeek: player.seek,
-                  ),
+                Builder(
+                  builder: (context) {
+                    final showBadge = context.select<SettingsProvider?, bool>(
+                      (s) => s?.showAudioBadge ?? false,
+                    );
+                    final badgeText = showBadge
+                        ? player.activeStreamSpec?.badgeLabel
+                        : null;
+                    return ValueListenableBuilder<Duration>(
+                      valueListenable: player.positionListenable,
+                      builder: (context, position, _) => NowPlayingScrubber(
+                        position: position,
+                        duration: player.duration,
+                        onSeek: player.seek,
+                        badgeLabel: badgeText,
+                        onBadgeTap: () => showSongInfo(context, song),
+                      ),
+                    );
+                  },
                 ),
                 TransportControls(player: player),
                 const SizedBox(height: 4),

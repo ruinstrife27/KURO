@@ -2,9 +2,12 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
+import '../../models/audio_stream_spec.dart';
 import '../../models/song_model.dart';
 import '../../providers/library_provider.dart';
+import '../../providers/player_provider.dart';
 import '../../services/release_year.dart';
+import '../../services/storage_service.dart';
 import '../../theme/kuro_colors.dart';
 import '../glass/glass_kit.dart';
 import '../widgets/kuro_image.dart';
@@ -39,12 +42,22 @@ class SongInfoBody extends StatefulWidget {
 
 class _SongInfoBodyState extends State<SongInfoBody> {
   late final Future<int?> _year = widget.year(widget.song.id);
+  late final Future<AudioStreamSpec?> _localSpec = StorageService()
+      .resolveLocalStreamSpec(
+        widget.song.id,
+        duration: widget.song.duration,
+      );
 
   @override
   Widget build(BuildContext context) {
     final kuro = context.kuro;
     final song = widget.song;
     final library = context.watch<LibraryProvider>();
+    final player = context.watch<PlayerProvider?>();
+    final activeSpec = player != null && player.currentSong?.id == song.id
+        ? player.activeStreamSpec
+        : null;
+    final normalized = player?.volumeNormalization ?? false;
     final tally = library.playTallyOf(song.id);
     final saved = library.downloadedSongIds.contains(song.id);
     final plays = tally?.count ?? 0;
@@ -116,6 +129,32 @@ class _SongInfoBodyState extends State<SongInfoBody> {
             InfoRow('Last played', SongInfoText.date(tally.last!)),
         ],
         InfoRow('On this phone', saved ? 'Downloaded' : 'Not downloaded'),
+        FutureBuilder<AudioStreamSpec?>(
+          future: _localSpec,
+          builder: (context, snap) {
+            final spec = activeSpec ?? snap.data;
+            if (spec == null) return const SizedBox.shrink();
+            final quality = spec.qualityLabel;
+            final loudness = spec.loudnessDb;
+            final bytes = spec.fileSizeBytes;
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (spec.codec.isNotEmpty || spec.container.isNotEmpty)
+                  InfoRow('Format', spec.formatLabel),
+                if (quality != null) InfoRow('Audio quality', quality),
+                InfoRow('Source', spec.source),
+                if (loudness != null)
+                  InfoRow(
+                    'Loudness',
+                    SongInfoText.loudness(loudness, normalized: normalized),
+                  ),
+                if (bytes != null && bytes > 0)
+                  InfoRow('File size', SongInfoText.fileSize(bytes)),
+              ],
+            );
+          },
+        ),
       ],
     );
   }
@@ -137,6 +176,20 @@ abstract final class SongInfoText {
   };
 
   static String date(DateTime d) => DateFormat('d MMM y').format(d);
+
+  static String fileSize(int bytes) {
+    if (bytes < 1024) return '$bytes B';
+    final kb = bytes / 1024;
+    if (kb < 1024) return '${kb.toStringAsFixed(1)} KB';
+    return '${(kb / 1024).toStringAsFixed(1)} MB';
+  }
+
+  static String loudness(double loudnessDb, {required bool normalized}) {
+    final sign = loudnessDb >= 0 ? '+' : '';
+    final raw = '$sign${loudnessDb.toStringAsFixed(1)} dB';
+    if (!normalized || loudnessDb <= 0) return raw;
+    return '$raw · Normalized -${loudnessDb.toStringAsFixed(1)} dB';
+  }
 }
 
 /// One line of the sheet: what it is on the left, the answer on the right.
